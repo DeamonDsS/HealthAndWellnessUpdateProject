@@ -1,0 +1,137 @@
+version: '3.8'
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  uploads:
+  ollama_data:  
+
+services:
+  # Database
+  db:
+    image: mysql:8.0
+    container_name: db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: superSecure123!
+      MYSQL_DATABASE: healthy_db
+      MYSQL_USER: bestAdmin
+      MYSQL_PASSWORD: 1234567890
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "db", "-uroot", "-psuperSecure123!"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Analytics / Classification
+  analytics_engine:
+    build:
+      context: ./analytics_engine
+      dockerfile: Dockerfile
+    image: analytics-service-image
+    container_name: analytics_engine
+    restart: always
+    networks:
+      - backend
+    healthcheck:
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Ollama
+  ollama:
+    image: ollama/ollama
+    container_name: ollama
+    restart: always
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - backend
+
+  # Backend (Go)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: go-backend-image
+    container_name: backend
+    restart: always
+    env_file:
+      - ./backend/.env
+    volumes:
+      - uploads:/app/uploads
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+    - BACKEND_PORT=${BACKEND_PORT}
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: frontend-image
+    container_name: frontend
+    restart: always
+    env_file:
+      - ./frontend/.env
+    networks:
+      - frontend
+    depends_on:
+      - backend
+    environment:
+    - VITE_PORT=${FRONTEND_PORT}
+
+  # RAG Service
+  rag_service:
+    build:
+      context: ./rag-service
+      dockerfile: Dockerfile
+    image: rag-service-image
+    container_name: rag_service
+    restart: always
+    networks:
+      - backend
+    environment:
+    - PORT=${RAG_PORT}
+
+
+
+  # Nginx (Reverse Proxy)
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    container_name: nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - uploads:/app/uploads
+      - ./nginx/ssl:/etc/nginx/ssl
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      frontend:
+        condition: service_started
+      backend:
+        condition: service_started
+
+
+

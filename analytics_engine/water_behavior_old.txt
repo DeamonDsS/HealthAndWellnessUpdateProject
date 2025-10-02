@@ -1,0 +1,76 @@
+from fastapi import FastAPI, Request, HTTPException
+import pandas as pd
+import uvicorn
+from pydantic import BaseModel, Field
+from typing import List
+
+# --- Pydantic Models for Data Validation (Good Practice) ---
+class DailyLog(BaseModel):
+    amount: int
+    date: str
+
+class UserWaterData(BaseModel):
+    user_id: int
+    daily: List[DailyLog]
+
+app = FastAPI()
+
+@app.post("/water-behavior")
+# Use the Pydantic model for automatic validation and data parsing
+async def water_behavior(data: UserWaterData):
+    # The input `data` is now a validated Pydantic object, not a raw request.
+    # This is more robust and secure.
+
+    # --- 1. Check for Empty Data ---
+    if not data.daily:
+        # If the 'daily' list is empty, we can't calculate anything.
+        # Return a default response that the frontend can handle.
+        return {
+            "user_id": data.user_id,
+            "cluster": 0,  # Default to "Low Drinker" if no data
+            "label": "Low Drinker",
+            "avg_daily": 0,
+            "daily": []
+        }
+
+    # --- 2. Create a DataFrame from the single user's data ---
+    # No need for loops or grouping anymore.
+    df = pd.DataFrame([log.dict() for log in data.daily])
+    df["date"] = pd.to_datetime(df["date"])
+
+    # --- 3. Calculate Statistics for the User ---
+    total_intake = df["amount"].sum()
+    # Use the number of days present in the data for a more accurate average
+    unique_days = df["date"].nunique()
+    avg_daily = total_intake / unique_days if unique_days > 0 else 0
+
+    # --- 4. Determine Cluster Based on Rules ---
+    # Your rule-based logic remains the same.
+    if avg_daily < 1500:  # Adjusted threshold for better distribution
+        cluster = 0
+        label = "Low Drinker"
+    elif avg_daily < 2500: # Target goal is often 2.5L
+        cluster = 1
+        label = "Inconsistent Drinker"
+    else:
+        cluster = 2
+        label = "Consistent Hydrator"
+
+    # --- 5. Prepare and Return the Response ---
+    # The response is a single JSON object, which is what the Go backend now expects.
+    result = {
+        "user_id": data.user_id,
+        "cluster": cluster,
+        "label": label,
+        "avg_daily": round(avg_daily),
+        # Convert the daily records back to a list of dicts for the JSON response
+        "daily": df.to_dict(orient="records")
+    }
+
+    return result
+
+
+if __name__ == "__main__":
+    # It's better to run FastAPI with a production-ready server like Gunicorn,
+    # but uvicorn is great for development.
+    uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -1,0 +1,12 @@
+.chatbot-container {
+    background: linear-gradient(rgb(238, 167, 238),#d81d8d);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+   height: 80px;
+}
+
+.chatbot-popup {
+    width: 420px;
+    background: #eecce0;
+}

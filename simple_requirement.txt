@@ -1,0 +1,11 @@
+# simple_requirements.txt
+
+# --- API framework หลัก ---
+fastapi
+
+# --- ASGI server สำหรับรัน FastAPI --- #
+pip install uvicorn[standard]
+
+# --- สำหรับจัดการ DataFrame และการคำนวณ --- #
+pip install pandas
+

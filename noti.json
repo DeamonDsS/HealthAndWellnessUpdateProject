@@ -1,0 +1,65 @@
+comment_notification: "{{username}} ได้แสดงความคิดเห็นในบทความของคุณ",
+"reported_article": "บทความ {{articleName} ถูกรายงานโดย {{currUsername}}"
+reply_notification: "{{username}} ได้ตอบกลับความคิดเห็นของคุณ",
+reply_to_owner_notification: "{{username}} ได้ตอบกลับความคิดเห็นของคุณในบทความของคุณ",
+"reported_comment": "ความคิดเห็น ID {{commentId}} ถูกรายงานโดย {{username}}",
+"liked": "{{username}} ถูกใจบทความ",
+ notification_pending_approval: "มีบทความจาก {{username}} รอการตรวจสอบ",
+new_article_notification:"มีบทความใหม่จาก {{username}} รอการตรวจสอบ",
+"project_request": "{{username}} ได้ส่งข้อร้องขอจัดโครงการ"
+ notification_revision:
+        "บทความ {{articleName}} ของคุณต้องแก้ไข\nสาเหตุ: {{reason}}",
+      notification_reject:
+        "บทความ {{articleName}} ของคุณถูกปฏิเสธ\nสาเหตุ: {{reason}}",
+          notification_report_status:
+        "การรายงานของคุณเกี่ยวกับ{{contentType}}ได้รับการ{{statusText}}",
+notification_content_deleted:
+        '{{contentType}}ของคุณถูกลบเนื่องจากมีการรายงานว่า "{{reason}}" โดยแอดมินได้ตรวจสอบและดำเนินการแล้ว',
+notification_content_revision:
+        '{{contentType}}ของคุณมีเนื้อหาที่อาจไม่เหมาะสม ("{{reason}}") กรุณาแก้ไขเนื้อหาให้เหมาะสมและส่งกลับมาใหม่',
+ notification_comment_no_violation:
+        "มีการรายงาน{{contentType}}ของคุณ แต่หลังจากตรวจสอบแล้ว ไม่พบการกระทำผิดใด ๆ",
+
+
+        notification_publish: "บทความ {{articleName}} ของคุณได้รับการอนุมัติแล้ว",
+
+      report_status_resolved: "ตรวจสอบแล้วและดำเนินการเรียบร้อย",
+      report_status_rejected: "ตรวจสอบแล้ว ไม่พบการกระทำผิด",
+      
+      
+     
+      notification_content_action_taken:
+        '{{contentType}}ของคุณถูกดำเนินการเนื่องจาก "{{reason}}"',
+    
+comment_notification: "{{username}} commented on your article",
+"reported_comment": "Comment ID {{commentId}} was reported by {{username}}",
+reply_notification: "{{username}} replied to your comment",
+reply_to_owner_notification: "{{username}} replied to your comment on your article",
+"liked": "{{username}} liked your article"
+ notification_pending_approval:"An article from {{username}} is pending approval",
+new_article_notification:"New article from {{username}} is awaiting review",
+"project_request": "{{username}} submitted a project request"
+notification_revision:
+        "Your article '{{articleName}}' needs revision.\nReason: {{reason}}",
+      notification_reject:
+        "Your article '{{articleName}}' has been rejected.\nReason: {{reason}}",
+      notification_report_status:
+        "Your report regarding the {{contentType}} has been {{statusText}}",
+ notification_content_deleted:
+        'Your {{contentType}} was deleted because it was reported for "{{reason}}" and an admin has taken action.',
+
+      notification_content_revision:
+        'Your {{contentType}} may contain inappropriate content ("{{reason}}"). Please edit the content and resubmit.',
+       
+      notification_comment_no_violation:
+        "Your {{contentType}} was reported, but after review, no violation was found.",
+ 
+      notification_content_action_taken:
+        'Action was taken on your {{contentType}} due to "{{reason}}".',
+
+
+        notification_publish: "Your article '{{articleName}}' has been approved.",
+      
+      report_status_resolved: "reviewed and action has been taken",
+      report_status_rejected: "reviewed and no violation was found",
+   

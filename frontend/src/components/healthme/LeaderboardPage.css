@@ -1,0 +1,144 @@
+@keyframes shimmer {
+  0% { 
+    transform: translateX(-100%); 
+  }
+  100% { 
+    transform: translateX(100%); 
+  }
+}
+
+@keyframes slideUp {
+  from { 
+    opacity: 0; 
+    transform: translateY(20px); 
+  }
+  to { 
+    opacity: 1; 
+    transform: translateY(0); 
+  }
+}
+
+@keyframes fadeIn {
+  from { 
+    opacity: 0; 
+  }
+  to { 
+    opacity: 1; 
+  }
+}
+
+@keyframes spinSlow {
+  from { 
+    transform: rotate(0deg); 
+  }
+  to { 
+    transform: rotate(360deg); 
+  }
+}
+
+.animateShimmer { 
+  animation: shimmer 2s infinite; 
+}
+
+.animateSlideUp { 
+  animation: slideUp 0.6s ease-out forwards; 
+}
+
+.animateFadeIn { 
+  animation: fadeIn 1s ease-out; 
+}
+
+.animateSpinSlow { 
+  animation: spinSlow 3s linear infinite; 
+}
+
+.border3 { 
+  border-width: 3px; 
+}
+
+
+/* --- NEW: VFX Styles to Add --- */
+
+/* 1. Animated Gradient Background */
+/* ทำให้พื้นหลังไล่สีมีการเคลื่อนไหว */
+@keyframes gradient-animation {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.animated-gradient {
+  background-size: 200% 200%;
+  animation: gradient-animation 15s ease infinite;
+}
+
+/* 2. Shine Effect on Hover */
+/* สร้างเอฟเฟกต์แสงวิ่งผ่านบนการ์ดเมื่อเอาเมาส์ไปชี้ */
+.shine-effect::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 75%;
+  height: 100%;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.2) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: skewX(-25deg);
+  transition: left 0.8s ease-in-out;
+  z-index: 1;
+}
+
+.dark .shine-effect::before {
+  /* ปรับให้แสง Shine สว่างขึ้นใน Dark Mode */
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(255, 255, 255, 0) 100%);
+}
+
+.shine-effect:hover::before {
+  left: 150%;
+}
+
+/* 3. Podium Glow Animation */
+/* สร้างแสงเรืองรองวาบๆ ให้กับแท่นรางวัล 3 อันดับแรก */
+@keyframes podium-glow-animation {
+  0% { opacity: 0.3; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.1); }
+  100% { opacity: 0.3; transform: scale(1); }
+}
+
+.podium-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 0.75rem; /* rounded-t-xl */
+  animation: podium-glow-animation 3s infinite;
+  filter: blur(20px);
+}
+
+.podium-glow-gold {
+  background-color: #ffd700; /* Gold */
+}
+.podium-glow-silver {
+  background-color: #c0c0c0; /* Silver */
+}
+.podium-glow-bronze {
+  background-color: #cd7f32; /* Bronze */
+}
+
+/* 4. Glowing Effect for Rank 1 Profile */
+/* สร้างแสงเรืองรองรอบรูปโปรไฟล์อันดับ 1 */
+/* --- UPDATED: Glowing Effect for Rank 1 Profile --- */
+@keyframes subtle-glow {
+  0% {
+    box-shadow: 0 0 15px 5px rgba(255, 215, 0, 0.4), 0 0 25px 10px rgba(255, 255, 255, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 25px 10px rgba(255, 215, 0, 0.6), 0 0 40px 15px rgba(255, 255, 255, 0.3);
+  }
+  100% {
+    box-shadow: 0 0 15px 5px rgba(255, 215, 0, 0.4), 0 0 25px 10px rgba(255, 255, 255, 0.2);
+  }
+}
+
+/* UPDATED: Apply animation directly to the container, not its children */
+.glowing-effect {
+  border-radius: 9999px; /* ทำให้ box-shadow เป็นวงกลม */
+  animation: subtle-glow 3s ease-in-out infinite;
+}

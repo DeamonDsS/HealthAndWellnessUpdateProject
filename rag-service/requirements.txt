@@ -1,0 +1,67 @@
+# # requirements.txt
+
+# # --- Core AI & RAG Libraries ---
+# langchain
+# langchain-community
+# ollama
+# langchain-unstructured # ⭐️ [ใหม่] เพิ่ม Library ที่แนะนำ
+# # --- Vector Database ---
+# chromadb
+
+# # --- Document Processing ---
+# # For reading various file types like PDF, DOCX, etc.
+# unstructured[all-docs] # ⭐️ [ใหม่] ใช้เวอร์ชันนี้เพื่อให้รองรับไฟล์ทุกประเภทและมี dependencies ครบ
+# pypdf
+# python-docx
+
+# # --- Web Scraping (if needed) ---
+# beautifulsoup4
+# requests
+
+# # --- API Server ---
+# fastapi[all]
+# uvicorn[standard]
+# python-dotenv
+# pytz
+# langdetect
+# pythainlp[full]
+# httpx
+
+# python-multipart
+# #pip install -r requirements.txt
+# requirements.txt
+
+# --- Core AI & RAG Libraries ---
+langchain
+langchain-community
+langchain-core
+langchain-text-splitters
+langsmith
+ollama
+langchain-unstructured
+
+# --- Vector Database ---
+chromadb
+
+# --- Document Processing ---
+unstructured
+pypdf
+python-docx
+PyMuPDF # ชื่อแพ็กเกจเต็มของ fitz
+
+# --- Web Scraping (if needed) ---
+beautifulsoup4
+requests
+
+# --- API Server ---
+fastapi[all]
+uvicorn[standard]
+python-dotenv
+pytz
+langdetect
+pythainlp
+httpx
+python-multipart
+
+# --- Utility ---
+numpy

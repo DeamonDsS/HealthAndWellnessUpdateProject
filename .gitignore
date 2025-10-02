@@ -1,0 +1,56 @@
+
+**/node_modules/
+
+/backend/.env
+/backend/uploads/
+# Mac
+.DS_Store
+
+# Log
+*.log
+
+# System
+Thumbs.db
+
+# IDE/editor
+.vscode/
+.idea/
+# .gitignore
+
+
+
+# ChromaDB Database (สำคัญที่สุด)
+rag-service/chroma_db/
+
+# Node.js Dependencies
+/frontend/node_modules/
+
+# Build output
+/frontend/dist/
+/frontend/.vite/
+
+# Environment variables
+.env
+# .gitignore
+
+# Python & Virtual Environments
+__pycache__/
+*.pyc
+
+# ChromaDB Database (สำคัญที่สุด)
+rag-service/chroma_db/
+
+# Node.js Dependencies
+/frontend/node_modules/
+
+# Build output
+/frontend/dist/
+/frontend/.vite/
+
+# Environment variables
+.env
+
+
+.venv/ 
+rag-service/.venv/"
+
