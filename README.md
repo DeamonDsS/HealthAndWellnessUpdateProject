@@ -190,7 +190,10 @@ docker compose up -d --build
 *   `--build`: บังคับให้ Docker สร้าง Image ใหม่ทั้งหมดในการรันครั้งแรก
 *   `-d`: รัน Container ทั้งหมดในเบื้องหลัง (Detached mode)
 
-**การดึงโมเดล AI:** โปรเจกต์นี้ถูกตั้งค่าให้ดึงโมเดล `gemma:2b` และ `nomic-embed-text` โดยอัตโนมัติเมื่อรัน `docker compose up` เป็นครั้งแรก อาจใช้เวลาสักครู่ขึ้นอยู่กับความเร็วอินเทอร์เน็ต
+**การดึงโมเดล AI:** โปรเจกต์นี้ถูกตั้งค่าให้ดึงโมเดล `gemma3:4b` และ `nomic-embed-text` ภายใน docker โดยเข้าไปที่image ollama จากนั้นหา EXEC แล้วโหลดโมเดล ด้วยคำสั่ง 
+*   `ollama pull gemma3:4b`
+*   `ollama pull nomic-embed-text`
+*   `ollama list`: สำหรับเช็คโมเดล
 
 ### 6. การตรวจสอบสถานะ (Check Status)
 
