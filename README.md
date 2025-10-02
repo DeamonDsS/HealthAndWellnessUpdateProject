@@ -64,8 +64,9 @@ cd Health-And-Wellness-Web-Application
 **`./.env`**
 ```env
 # Port mapping for services
-BACKEND_PORT=8080
 FRONTEND_PORT=5173
+BACKEND_PORT=8080
+ANALYTICS_PORT=8000
 RAG_PORT=8002
 ```
 
