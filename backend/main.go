@@ -29,11 +29,11 @@ import (
 	notification "github.com/healthy/controller/notifications"
 	"github.com/healthy/controller/point"
 	"github.com/healthy/controller/quest"
-	"github.com/healthy/controller/quizattempt"
-	"github.com/healthy/controller/quizchoice"
+	"github.com/healthy/controller/quizattempts"
+	"github.com/healthy/controller/quizchoices"
 	"github.com/healthy/controller/quizlists"
-	"github.com/healthy/controller/quizquestion"
-	"github.com/healthy/controller/quizsession"
+	"github.com/healthy/controller/quizquestions"
+	"github.com/healthy/controller/quizsessions"
 	"github.com/healthy/controller/reports"
 	"github.com/healthy/controller/strengthexercises"
 	"github.com/healthy/controller/tags"
@@ -429,36 +429,36 @@ func main() {
 		quizGroup.GET("/list/:id", quizlists.GetQuizListByID)
 		quizGroup.DELETE("/list/:id", quizlists.DeleteQuizList)
 
-		quizGroup.GET("/question", quizquestion.GetAll)
-		quizGroup.GET("/question/:id", quizquestion.Get)
-		quizGroup.POST("/question", quizquestion.Create)
-		quizGroup.PUT("/question/:id", quizquestion.Update)
-		quizGroup.DELETE("/question/:id", quizquestion.Delete)
+		quizGroup.GET("/question", quizquestions.GetAll)
+		quizGroup.GET("/question/:id", quizquestions.Get)
+		quizGroup.POST("/question", quizquestions.Create)
+		quizGroup.PUT("/question/:id", quizquestions.Update)
+		quizGroup.DELETE("/question/:id", quizquestions.Delete)
 
-		quizGroup.POST("/question/plus", quizquestion.CreateWithEndpoint)
+		quizGroup.POST("/question/plus", quizquestions.CreateWithEndpoint)
 
-		quizGroup.GET("/choice", quizchoice.GetAll)
-		quizGroup.GET("/choice/:id", quizchoice.Get)
-		quizGroup.POST("/choice", quizchoice.Create)
-		quizGroup.PUT("/choice/:id", quizchoice.Update)
-		quizGroup.DELETE("/choice/:id", quizchoice.Delete)
+		quizGroup.GET("/choice", quizchoices.GetAll)
+		quizGroup.GET("/choice/:id", quizchoices.Get)
+		quizGroup.POST("/choice", quizchoices.Create)
+		quizGroup.PUT("/choice/:id", quizchoices.Update)
+		quizGroup.DELETE("/choice/:id", quizchoices.Delete)
 
-		quizGroup.GET("/attempt", quizattempt.GetAll)
-		quizGroup.GET("/attempt/:id", quizattempt.Get)
-		quizGroup.POST("/attempt", quizattempt.Create)
-		quizGroup.PUT("/attempt/:id", quizattempt.Update)
-		quizGroup.DELETE("/attempt/:id", quizattempt.Delete)
+		quizGroup.GET("/attempt", quizattempts.GetAll)
+		quizGroup.GET("/attempt/:id", quizattempts.Get)
+		quizGroup.POST("/attempt", quizattempts.Create)
+		quizGroup.PUT("/attempt/:id", quizattempts.Update)
+		quizGroup.DELETE("/attempt/:id", quizattempts.Delete)
 
-		quizGroup.GET("/session", quizsession.GetAll)
-		quizGroup.GET("/session/:id", quizsession.Get)
-		quizGroup.POST("/session", quizsession.Create)
-		quizGroup.PUT("/session/:id", quizsession.Update)
-		quizGroup.DELETE("/session/:id", quizsession.Delete)
-		quizGroup.GET("/session/today/:userId", quizsession.HasPlayedToday)
-		quizGroup.GET("/session/user/:id", quizsession.GetSessionByUserId)
-		quizGroup.GET("/session/check/:userId/:quizListId", quizsession.HasUserAttemptedQuizList)
-		quizGroup.GET("/session/all", quizsession.GetAllForAdmin)
-		quizGroup.GET("/session/by-list/:quizListId", quizsession.GetSessionsByQuizListID)
+		quizGroup.GET("/session", quizsessions.GetAll)
+		quizGroup.GET("/session/:id", quizsessions.Get)
+		quizGroup.POST("/session", quizsessions.Create)
+		quizGroup.PUT("/session/:id", quizsessions.Update)
+		quizGroup.DELETE("/session/:id", quizsessions.Delete)
+		quizGroup.GET("/session/today/:userId", quizsessions.HasPlayedToday)
+		quizGroup.GET("/session/user/:id", quizsessions.GetSessionByUserId)
+		quizGroup.GET("/session/check/:userId/:quizListId", quizsessions.HasUserAttemptedQuizList)
+		quizGroup.GET("/session/all", quizsessions.GetAllForAdmin)
+		quizGroup.GET("/session/by-list/:quizListId", quizsessions.GetSessionsByQuizListID)
 
 		// quizGroup.GET("/session/check/:userId/:quizListId", quizsession.HasUserAttemptedQuiz)
 
