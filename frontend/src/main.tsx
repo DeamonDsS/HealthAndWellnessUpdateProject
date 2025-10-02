@@ -35,12 +35,12 @@ import QuizList from "./components/้healthQuiz/ิversion2/QuizList";
 import QuizPage from "./pages/HealthQuizPage/QuizPage";
 
 //Admin
-import ChatbotAdminPage from "./pages/chatbot/ChatbotAdminPage";
-import ChatbotLayout from "./pages/chatbot/ChatbotLayout";
-import DashboardChatbot from "./pages/chatbot/Dashboard";
-import ChatbotHistory from "./pages/chatbot/ChatbotHistory";
-import UserManage from "./pages/chatbot/UserManage";
-import KeywordAnalytics from "./pages/chatbot/KeywordAnalytics";
+import ChatbotAdminPage from "./pages/admindashboard/ChatbotAdminPage";
+import ChatbotLayout from "./pages/admindashboard/ChatbotLayout";
+import DashboardChatbot from "./pages/admindashboard/Dashboard";
+import ChatbotHistory from "./pages/admindashboard/ChatbotHistory";
+import UserManage from "./pages/admindashboard/UserManage";
+import KeywordAnalytics from "./pages/admindashboard/KeywordAnalytics";
 
 import { WaterGoalProvider } from "./components/waterChart/WaterGoalContext";
 
@@ -49,12 +49,12 @@ import PrivacyPolicy from "./components/healthstats/PrivacyPolicy";
 
 import PreviewArticle from "./pages/educate/articles/preview";
 
-import ArticleAdminPage from "./pages/chatbot/ArticleAdminPage";
-import CommentAdminPage from "./pages/chatbot/CommentAdminPade";
+import ArticleAdminPage from "./pages/admindashboard/ArticleAdminPage";
+import CommentAdminPage from "./pages/admindashboard/CommentAdminPade";
 import { OtherEdit, AdminEdit } from "./pages/educate/writer/EditVariants";
 import { OtherWrite, AdminWrite } from "./pages/educate/writer/WriteVariants";
-import ManageTagAndCategory from "./pages/chatbot/ManageTagAndCategory";
-import AuditLog from "./pages/chatbot/AuditLogPage";
+import ManageTagAndCategory from "./pages/admindashboard/ManageTagAndCategory";
+import AuditLog from "./pages/admindashboard/AuditLogPage";
 
 // Define the public routes (for general users)
 
@@ -75,8 +75,8 @@ import HealthIntro from "./components/healthme/HealthIntro";
 import SettingsPage from "./components/healthme/SettingPage";
 
 import UserChatHistoryMain from "./pages/UserHistory/UserhistoryMain";
-import ModelManagement from "./pages/chatbot/ModelManagement";
-import KnowledgeBasePage from "./pages/chatbot/KnowledgeBasePage";
+import ModelManagement from "./pages/admindashboard/ModelManagement";
+import KnowledgeBasePage from "./pages/admindashboard/KnowledgeBasePage";
 import HealthIntroThai from "./components/healthme/HealthIntroThai";
 const userRoutes = [
   {
