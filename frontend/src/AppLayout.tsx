@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import { ChatbotPage } from "./pages/chatbot-test/MainChatbot";
+import { ChatbotPage } from "./pages/main-chatbot/MainChatbot";
 import { useState } from "react";
 import chatboticon from './../src/assets/chatbot/logo-chatbot.png';
 import { useTheme } from './ThemeProvider';
