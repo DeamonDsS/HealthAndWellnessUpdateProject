@@ -52,7 +52,8 @@ class ChatRequest(BaseModel):
 
 class Settings(BaseSettings):
     EMBEDDING_MODEL_NAME: str = os.getenv('EMBEDDING_MODEL_NAME')
-    LLM_MODEL_NAME: str = "gemma3:4b"
+    LLM_MODEL_NAME: str = os.getenv('LLM_MODEL_NAME', 'gemma3:4b')
+    # LLM_MODEL_NAME: str = "gemma3:4b"
     CHROMA_DB_PATH: str = "./chroma_db"
     SERVER_HOST: str = "0.0.0.0"
     SERVER_PORT: int = 8002
@@ -429,7 +430,7 @@ async def fetch_data(url: str, name: str) -> list | dict:
         return [] if name != "health_profile" else None
 
 async def fetch_user_id_from_session(session_id: int) -> int | None:
-    url = f"{settings.GO_BACKEND_URL}/api/v1/service/chat-sessions/{session_id}/user"
+    url = f"{settings.GO_BACKEND_URL}api/v1/service/chat-sessions/{session_id}/user"
     headers = {"X-API-KEY": settings.INTERNAL_SERVICE_API_KEY}
     try:
         async with httpx.AsyncClient() as client:

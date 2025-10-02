@@ -66,7 +66,7 @@ const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-gray-900/80"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-gray-900/80 mt-14"
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-modal-title"
@@ -89,13 +89,6 @@ const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
             </div>
           </div>
           
-          <button
-            onClick={() => setIsDark(!isDark)}
-            className="rounded-full p-2 text-gray-500 transition-colors hover:bg-gray-100 dark:text-yellow-400 dark:hover:bg-gray-700"
-            aria-label="สลับโหมดกลางวัน/กลางคืน"
-          >
-            {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-          </button>
         </div>
 
         {/* Tabs */}

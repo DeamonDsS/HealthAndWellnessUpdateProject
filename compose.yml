@@ -47,6 +47,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
+    environment:
+    - TZ=Asia/Bangkok
 
   # Ollama
   ollama:
@@ -77,6 +79,7 @@ services:
         condition: service_healthy
     environment:
     - BACKEND_PORT=${BACKEND_PORT}
+    - TZ=Asia/Bangkok
 
   # Frontend
   frontend:
@@ -107,6 +110,7 @@ services:
       - backend
     environment:
     - PORT=${RAG_PORT}
+    - TZ=Asia/Bangkok
 
 
 
