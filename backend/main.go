@@ -408,6 +408,7 @@ func main() {
 		leaderboardGroup.GET("/user/:id", leaderboard.GetByUserID)
 		leaderboardGroup.PUT("/user/:id", leaderboard.UpdateLeaderboardByUserID)
 		leaderboardGroup.GET("/point", leaderboard.GetAllByPoint)
+		leaderboardGroup.PUT("/reset",leaderboard.ResetAllPoints)
 	}
 
 	questGroup := r.Group("/quest")

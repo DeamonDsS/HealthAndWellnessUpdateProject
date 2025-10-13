@@ -434,36 +434,22 @@ func GetUserRank(c *gin.Context) {
 	c.JSON(http.StatusOK, response )
 }
 
-// func GetUserRank(c *gin.Context) {
-// 	userID := c.Param("id")
-// 	db := config.DB()
+// ResetAllPoints resets the score of all users to 0
+func ResetAllPoints(c *gin.Context) {
+	db := config.DB()
 
-// 	// Convert userID to uint
-// 	uid, err := strconv.ParseUint(userID, 10, 32)
-// 	if err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
-// 		return
-// 	}
+	// Update all records in the leaderboards table, setting the point column to 0
+	result := db.Model(&entity.Leaderboard{}).Where("1 = 1").Update("point", 0)
 
-// 	var points []entity.Leaderboard
-// 	if err := db.Preload("User").Preload("Accessory").Order("point desc").Find(&points).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
+	// Check for errors during the update process
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error( )})
+		return
+	}
 
-// 	for i, p := range points {
-// 		if p.UserID == uint(uid) {
-// 			rank := RankedPoint{
-// 				Rank:      i + 1,
-// 				ID:        p.ID,
-// 				Point:     p.Point,
-// 				User:      p.User,
-// 				Accessory: p.Accessory,
-// 			}
-// 			c.JSON(http.StatusOK, rank)
-// 			return
-// 		}
-// 	}
-
-// 	c.JSON(http.StatusNotFound, gin.H{"error": "User not found in leaderboard"})
-// }
+	// Return a success message with the number of rows affected
+	c.JSON(http.StatusOK, gin.H{
+		"message":      "All user points have been reset to 0 successfully.",
+		"affected_rows": result.RowsAffected,
+	} )
+}

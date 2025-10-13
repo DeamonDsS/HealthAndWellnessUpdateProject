@@ -27,6 +27,7 @@ import HealthAdminDashboard from "./pages/healthAdmin";
 import TrainingRequestAdmin from "./components/trainingrequestAdmin/traningRequestAdmin";
 import ChronicDiseaseComponent from "./components/Chronicdisease/ChronicDiseaseComponent";
 import WaterAdminDashboard from "./pages/waterAdmin";
+import LeaderboardAdminDashboard from "./pages/admindashboard/LeaderboardAdminDashboard";
 
 import AllArticles from "./pages/educate/articles/allArticles";
 
@@ -193,6 +194,7 @@ const adminRoutes = [
           { path: "request", element: <TrainingRequestAdmin /> },
           { path: "submission", element: <HealthSubmissionAdmin /> },
           { path: "water-dashboard", element: <WaterAdminDashboard /> }
+          { path: "point", element: <LeaderboardAdminDashboard /> }
         ],
       },
     ],

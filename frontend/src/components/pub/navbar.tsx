@@ -1,7 +1,7 @@
 // src/components/Navbar.tsx
 
 import React, { useState, useRef, useEffect } from "react";
-import { Menu, User , ChevronDown } from "lucide-react";
+import { Menu, User, ChevronDown } from "lucide-react";
 import * as jwtDecode from "jwt-decode";
 import { useTranslation } from "react-i18next";
 
@@ -64,9 +64,11 @@ const Navbar: React.FC = () => {
   // Authentication and User Info
   const isLoggedIn = isAuthenticated();
   const rawUserID = useUserID();
-  const userId = Number(rawUserID);
+  // Safely parse the user ID to prevent NaN. Default to 0 if not available.
+  const userId = rawUserID ? parseInt(rawUserID, 10) : 0;
   const rawRole = useRoleID();
-  const roleID = Number(rawRole);
+  // Safely parse the role ID as well.
+  const roleID = rawRole ? parseInt(rawRole, 10) : 0;
   const profileUrl = useProfileUrl();
 
   // Hooks for theme and translation
@@ -76,7 +78,10 @@ const Navbar: React.FC = () => {
   // Logout handler
   const handleLogout = async (): Promise<void> => {
     try {
-      await LogOutClsStatus(userId, { is_online: false });
+      // Ensure userId is valid before making the API call
+      if (userId) {
+        await LogOutClsStatus(userId, { is_online: false });
+      }
       localStorage.removeItem("token");
       window.location.href = "/signin";
     } catch (error) {
@@ -128,7 +133,6 @@ const Navbar: React.FC = () => {
     { href: "/leaderboardNew", label: t("health:leaderboard") },
   ];
 
-  
   return (
     <>
       <nav className="bg-white/95 dark:bg-gray-900 backdrop-blur-lg border-b border-gray-200/50 dark:border-gray-700 shadow-sm sticky top-0 z-[9999] transition-colors duration-300">
@@ -149,36 +153,38 @@ const Navbar: React.FC = () => {
                 </a>
               ))}
 
-              {/* Health Dropdown */}
-              <div className="relative" ref={exerciseDropdownRef}>
-                <button
-                  onClick={() => setExerciseDropdownOpen(!exerciseDropdownOpen)}
-                  className="flex items-center space-x-1 text-gray-700 dark:text-gray-200 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium transition-colors duration-200 relative group"
-                >
-                  <span>{t("navbar:health")}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      exerciseDropdownOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                  <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-emerald-500 group-hover:w-full transition-all duration-300"></span>
-                </button>
+              {/* Health Dropdown - Conditionally rendered based on login status */}
+              {isLoggedIn && (
+                <div className="relative" ref={exerciseDropdownRef}>
+                  <button
+                    onClick={() => setExerciseDropdownOpen(!exerciseDropdownOpen)}
+                    className="flex items-center space-x-1 text-gray-700 dark:text-gray-200 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium transition-colors duration-200 relative group"
+                  >
+                    <span>{t("navbar:health")}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-200 ${
+                        exerciseDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                    <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-emerald-500 group-hover:w-full transition-all duration-300"></span>
+                  </button>
 
-                {exerciseDropdownOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2 z-50">
-                    {exerciseDropdownItems.map((item) => (
-                      <a
-                        key={item.href}
-                        href={item.href}
-                        className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors duration-150"
-                        onClick={() => setExerciseDropdownOpen(false)}
-                      >
-                        {item.label}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  {exerciseDropdownOpen && (
+                    <div className="absolute top-full left-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2 z-50">
+                      {exerciseDropdownItems.map((item) => (
+                        <a
+                          key={item.href}
+                          href={item.href}
+                          className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors duration-150"
+                          onClick={() => setExerciseDropdownOpen(false)}
+                        >
+                          {item.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Desktop Right Side */}

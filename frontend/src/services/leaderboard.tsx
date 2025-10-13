@@ -90,6 +90,20 @@ async function DeleteLeaderboardById(id: number | undefined) {
   }
 }
 
+async function ResetLeaderboardPoint() {
+  try {
+    const response = await axios.put(
+      `${apiUrl}/leaderboard/reset`,
+      requestOptions
+    );
+    return response;
+  } catch (error: any) {
+    return (
+      error.response || { status: 500, data: { message: "Unknown error" } }
+    );
+  }
+}
+
 export {
   CreateLeaderboard,
   UpdateLeaderboardById,
@@ -100,4 +114,5 @@ export {
   GetLeaderboardByUserId,
   GetAllLeaderboardByPoint,
   UpdateLeaderboardByUserId,
+  ResetLeaderboardPoint
 }

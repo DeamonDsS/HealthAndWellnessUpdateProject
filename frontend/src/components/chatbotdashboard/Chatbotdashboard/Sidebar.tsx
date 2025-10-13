@@ -11,7 +11,7 @@ import {
   LayoutDashboard, MessageSquare, FileText, Users, BarChart3, Brain,
   ChevronLeft, ChevronRight, BookA, Home, MessageSquareText, NotebookPen,
   FolderOpen, TableOfContents, FolderKanban, Activity, GlassWater,
-  SquareActivityIcon
+  SquareActivityIcon, ChartNoAxesColumnDecreasing,
 } from "lucide-react";
 import { useUserName } from "../../pub/decodetoken";
 import { useProfileUrl } from "../../pub/getProfile";
@@ -81,6 +81,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
         { id: "submission-manage", label: t("submission_manage"), icon: Activity, path: "/admin/dashboard/submission" },
         { id: "water-manage", label: t("water_manage"), icon: GlassWater, path: "/admin/dashboard/water-dashboard" },
         { id: "request-manage", label: t("request_manage"), icon: FolderKanban, path: "/admin/dashboard/request" },
+        { id: "point-manage", label: t("point_manage"), icon:  ChartNoAxesColumnDecreasing,path: "/admin/dashboard/point" },
       ]
     },
     {
