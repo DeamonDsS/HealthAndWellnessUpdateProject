@@ -1,7 +1,8 @@
-# simple_requirements.txt
+# requirements.txt
 fastapi
 uvicorn[standard]
-pandas
+pydantic
+pytest
 
 
 #pip install -r requirements.txt

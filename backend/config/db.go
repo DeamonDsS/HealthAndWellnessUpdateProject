@@ -8,7 +8,7 @@ import (
 
 	"github.com/healthy/entity"
 	"github.com/joho/godotenv"
-	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -19,48 +19,55 @@ func DB() *gorm.DB {
 }
 
 func ConnectionDB() {
-	// โหลดค่าจากไฟล์ .env
+	// โหลดค่าจากไฟล์ .env ก่อนเสมอ
+	if err := godotenv.Load(); err != nil {
+		log.Println("Warning: .env file not found, using system env")
+	}
+
 	port := os.Getenv("BACKEND_PORT")
 	if port == "" {
 		port = "8080"
 	}
-	if err := godotenv.Load(); err != nil {
-		panic("Error loading .env file")
-	}
+	_ = port
 
-	// อ่านค่าจากไฟล์ .env
-	// dbName := os.Getenv("DB_NAME")
-	// dbUser := os.Getenv("DB_USER")
-	// dbPassword := os.Getenv("DB_PASSWORD")
-	// dsn := fmt.Sprintf("%s:%s@tcp(127.0.0.1:3306)/%s?charset=utf8mb4&parseTime=true&loc=Local", dbUser, dbPassword, dbName)
-
-	// ตั้งค่า DSN สำหรับเชื่อมต่อกับ MySQL
 	dbHost := os.Getenv("DB_HOST")
 	dbPort := os.Getenv("DB_PORT")
 	dbName := os.Getenv("DB_NAME")
 	dbUser := os.Getenv("DB_USER")
 	dbPassword := os.Getenv("DB_PASSWORD")
 
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=true&loc=Local", dbUser, dbPassword, dbHost, dbPort, dbName)
+	if dbHost == "" {
+		dbHost = "127.0.0.1"
+	}
+	if dbPort == "" {
+		dbPort = "5432"
+	}
 
-	database, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	// ตั้งค่า DSN สำหรับเชื่อมต่อกับ PostgreSQL
+	dsn := fmt.Sprintf(
+		"host=%s user=%s password=%s dbname=%s port=%s sslmode=disable TimeZone=Asia/Bangkok",
+		dbHost, dbUser, dbPassword, dbName, dbPort,
+	)
+
+	var database *gorm.DB
+	var err error
 
 	for i := 0; i < 10; i++ {
-		database, err = gorm.Open(mysql.Open(dsn), &gorm.Config{})
+		database, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
 		if err == nil {
 			break
 		}
-		log.Printf("⏳ Waiting for DB... attempt %d\n", i+1)
+		log.Printf("⏳ Waiting for DB... attempt %d (%v)\n", i+1, err)
 		time.Sleep(2 * time.Second)
 	}
 
 	if err != nil {
-		panic("failed to connect database")
+		panic(fmt.Sprintf("failed to connect database: %v", err))
 	}
 	fmt.Println("Connected to database")
 
 	db = database
-
+	_ = entity.Healthstats{}
 }
 
 func SetupDatabase() {
@@ -82,6 +89,7 @@ func SetupDatabase() {
 		&entity.ArticleStatusLog{},
 
 		&entity.Point{},
+		&entity.PointLog{},
 		&entity.Leaderboard{},
 		&entity.Dailylog{},
 		&entity.Waterintake{},
@@ -94,9 +102,9 @@ func SetupDatabase() {
 		&entity.Quest{},
 		&entity.QuizList{},
 
-		&entity.ChatSession{}, // <-- ต้องมีตัวนี้
-		&entity.ChatMessage{}, // <-- ต้องมีตัวนี้
-		&entity.ChatKeyword{}, // <-- ต้องมีตัวนี้
+		&entity.ChatSession{},
+		&entity.ChatMessage{},
+		&entity.ChatKeyword{},
 		&entity.EncryptedPII{},
 		&entity.EvaluationSet{},
 		&entity.EvaluationQuestion{},

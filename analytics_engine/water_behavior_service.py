@@ -1,96 +1,103 @@
-from fastapi import FastAPI, Request, HTTPException
-import pandas as pd
+# analytics_engine/water_behavior_service.py
+import statistics
+from datetime import date, datetime, timedelta, timezone
+from typing import List, Optional, Union
+
 import uvicorn
+from fastapi import FastAPI
 from pydantic import BaseModel, Field
-from typing import List, Union # 👈 1. Import Union
 
-# --- Pydantic Models ---
-# Model สำหรับข้อมูลการดื่มน้ำรายวัน (ไม่เปลี่ยนแปลง)
+WINDOW_DAYS = 7
+DEFAULT_GOAL_ML = 2000
+BKK = timezone(timedelta(hours=7))
+
+# เกณฑ์ (ปรับได้ที่เดียว)
+LOW_RATIO = 0.6        # avg ต่ำกว่า 60% ของเป้า = Low
+HIT_RATE_MIN = 0.7     # ถึงเป้าอย่างน้อย 70% ของวัน
+CV_MAX = 0.35          # ความแปรปรวนสัมพัทธ์ไม่เกิน 35%
+
+
 class DailyLog(BaseModel):
-    amount: int
-    date: str
+    amount: int = Field(ge=0)
+    date: str  # "YYYY-MM-DD"
 
-# Model สำหรับข้อมูลของผู้ใช้หนึ่งคน (ไม่เปลี่ยนแปลง)
+
 class UserWaterData(BaseModel):
     user_id: int
     daily: List[DailyLog]
+    goal_ml: Optional[int] = Field(default=None, gt=0)  # Go เป็นคนคำนวณส่งมา
 
-# 👈 2. Model ใหม่สำหรับรับข้อมูลผู้ใช้หลายคน
-# เราจะใช้ Model นี้สำหรับ Request จาก Admin Dashboard
+
 class AllUsersWaterData(BaseModel):
     users: List[UserWaterData]
 
+
 app = FastAPI()
 
-# --- Helper Function ---
-# 👈 3. แยก Logic การประมวลผลออกมาเป็นฟังก์ชันที่ใช้ซ้ำได้
-# ฟังก์ชันนี้จะรับข้อมูลของผู้ใช้หนึ่งคนและคืนผลลัพธ์การจัดกลุ่ม
-def process_single_user(user_data: UserWaterData):
-    """ประมวลผลข้อมูลของผู้ใช้หนึ่งคนและคืนผลลัพธ์เป็น Dictionary"""
-    if not user_data.daily:
-        # กรณีไม่มีข้อมูลการดื่มน้ำ ให้คืนค่าเริ่มต้น
-        return {
-            "user_id": user_data.user_id,
-            "cluster": 0,
-            "label": "Low Drinker",
-            "avg_daily": 0,
-            "daily": []
-        }
 
-    # สร้าง DataFrame เพื่อคำนวณ
-    df = pd.DataFrame([log.dict() for log in user_data.daily])
-    df["date"] = pd.to_datetime(df["date"])
+def build_series(logs: List[DailyLog], end: date, days: int = WINDOW_DAYS):
+    """รวมยอดรายวัน และเติมวันที่ไม่มีข้อมูลเป็น 0 ให้ครบทุกวันในช่วง"""
+    totals = {}
+    for log in logs:
+        key = log.date[:10]
+        totals[key] = totals.get(key, 0) + log.amount
+    return [
+        {"date": (end - timedelta(days=i)).isoformat(),
+         "amount": totals.get((end - timedelta(days=i)).isoformat(), 0)}
+        for i in range(days - 1, -1, -1)
+    ]
 
-    # คำนวณค่าเฉลี่ย
-    total_intake = df["amount"].sum()
-    unique_days = df["date"].nunique()
-    avg_daily = total_intake / unique_days if unique_days > 0 else 0
 
-    # จัดกลุ่มตาม Logic เดิม
-    if avg_daily < 1500:
-        cluster = 0
-        label = "Low Drinker"
-    elif avg_daily < 2500:
-        cluster = 1
-        label = "Inconsistent Drinker"
-    else:
-        cluster = 2
-        label = "Consistent Hydrator"
+def classify(amounts: List[int], goal: int):
+    """คืน (cluster, label, metrics, reasons) ฟังก์ชันล้วน ทดสอบได้ง่าย"""
+    avg = sum(amounts) / len(amounts)
+    hit_rate = sum(a >= goal for a in amounts) / len(amounts)
+    cv = statistics.pstdev(amounts) / avg if avg > 0 else 0.0
+    ratio = avg / goal
 
-    # เตรียมผลลัพธ์สำหรับผู้ใช้คนนี้
+    metrics = {
+        "avg_daily": round(avg),
+        "goal_ml": goal,
+        "goal_hit_rate": round(hit_rate, 2),
+        "consistency_cv": round(cv, 2),
+    }
+
+    if ratio < LOW_RATIO:
+        return 0, "Low Drinker", metrics, [
+            f"ค่าเฉลี่ย {round(avg)} ml ต่ำกว่า {int(LOW_RATIO * 100)}% ของเป้า ({goal} ml)"
+        ]
+    if hit_rate >= HIT_RATE_MIN and cv <= CV_MAX:
+        return 2, "Consistent Hydrator", metrics, [
+            f"ถึงเป้า {round(hit_rate * 100)}% ของวัน และแต่ละวันใกล้เคียงกัน"
+        ]
+    reasons = []
+    if hit_rate < HIT_RATE_MIN:
+        reasons.append(f"ถึงเป้าเพียง {round(hit_rate * 100)}% ของวัน")
+    if cv > CV_MAX:
+        reasons.append("ปริมาณน้ำแต่ละวันแกว่งมาก")
+    return 1, "Inconsistent Drinker", metrics, reasons
+
+
+def process_single_user(user: UserWaterData, end: Optional[date] = None):
+    end = end or datetime.now(BKK).date()
+    goal = user.goal_ml or DEFAULT_GOAL_ML
+    series = build_series(user.daily, end)
+    cluster, label, metrics, reasons = classify([s["amount"] for s in series], goal)
     return {
-        "user_id": user_data.user_id,
+        "user_id": user.user_id,
         "cluster": cluster,
         "label": label,
-        "avg_daily": round(avg_daily),
-        "daily": df.to_dict(orient="records")
+        "daily": series,
+        "reasons": reasons,
+        **metrics,
     }
 
 
 @app.post("/water-behavior")
-# 👈 4. ใช้ Union เพื่อระบุว่า data สามารถเป็นได้ทั้งสองรูปแบบ
-async def water_behavior(data: Union[UserWaterData, AllUsersWaterData]):
-    """
-    Endpoint ที่รองรับทั้งข้อมูลผู้ใช้คนเดียวและหลายคน
-    - ถ้าเป็น UserWaterData: จะประมวลผลและคืนผลลัพธ์สำหรับผู้ใช้คนนั้น
-    - ถ้าเป็น AllUsersWaterData: จะประมวลผลผู้ใช้ทุกคนในลิสต์และคืนผลลัพธ์เป็น Array
-    """
-    # 👈 5. ใช้ isinstance เพื่อตรวจสอบประเภทของข้อมูลที่เข้ามา
-    if isinstance(data, UserWaterData):
-        # กรณีเป็นข้อมูลผู้ใช้คนเดียว (Single User Request)
-        # เรียกใช้ฟังก์ชัน Helper และคืนผลลัพธ์โดยตรง
-        result = process_single_user(data)
-        return result
-
-    elif isinstance(data, AllUsersWaterData):
-        # กรณีเป็นข้อมูลผู้ใช้หลายคน (Admin/Batch Request)
-        # วนลูปประมวลผลผู้ใช้ทีละคนโดยใช้ฟังก์ชัน Helper เดิม
-        all_results = [process_single_user(user) for user in data.users]
-        # ส่งผลลัพธ์ทั้งหมดกลับไปในรูปแบบ Array
-        return all_results
-
-    # กรณีเกิดข้อผิดพลาด (ไม่ควรเกิดขึ้นถ้า Pydantic ทำงานถูกต้อง)
-    raise HTTPException(status_code=400, detail="Invalid request data format")
+async def water_behavior(data: Union[AllUsersWaterData, UserWaterData]):
+    if isinstance(data, AllUsersWaterData):
+        return [process_single_user(u) for u in data.users]
+    return process_single_user(data)
 
 
 if __name__ == "__main__":

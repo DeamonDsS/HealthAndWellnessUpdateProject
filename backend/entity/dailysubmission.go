@@ -7,7 +7,7 @@ import (
 
 type Dailysubmission struct {
 	gorm.Model
-	Type        string   `json:"type" gorm:"type:enum('exercise','food');not null"` // ประเภทการส่ง
+	Type        string `json:"type" gorm:"type:varchar(10);not null;check:type IN ('exercise','food')"` // ประเภทการส่ง
 	ImageURL    string   `json:"image_url" gorm:"not null"`
 	Description string   `json:"description"`
 	Reason      string   `json:"reason"`
@@ -19,8 +19,8 @@ type Dailysubmission struct {
 	User   User  `gorm:"constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
 
 	// ความสัมพันธ์กับ Status
-	StatusID uint     `json:"status_id"`
-	Status   Statuses `gorm:"constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
+	StatusID uint     `json:"status_id" gorm:"not null"`
+	Status   Statuses `gorm:"constraint:OnUpdate:CASCADE,OnDelete:RESTRICT;"`
 
 	// ความสัมพันธ์กับ Dailylog
 	DailylogID uint     `json:"dailylog_id"`

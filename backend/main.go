@@ -361,8 +361,10 @@ func main() {
 	}
 
 	waterintakesGroup := r.Group("/waterintakes")
+	waterintakesGroup.Use(middlewares.Authorizes())
 	{
 		waterintakesGroup.GET("/", waterintakes.GetAll)
+		waterintakesGroup.GET("/summary", waterintakes.GetTodaySummary)
 		waterintakesGroup.GET("/:id", waterintakes.Get)
 		waterintakesGroup.GET("/:id/today", waterintakes.GetByDailyLogID)
 		waterintakesGroup.POST("/", waterintakes.Create)
@@ -696,27 +698,37 @@ func main() {
 }
 var allowedOrigins map[string]bool
 
+func addOrigin(raw string) {
+	u := strings.TrimSpace(strings.TrimRight(raw, "/"))
+	if u == "" {
+		return
+	}
+	allowedOrigins[u] = true
+	log.Printf("✅ Added CORS origin: %s", u)
+}
+
 func init() {
-
-	frontendURL := os.Getenv("DOMAIN")
-
+	// เผื่อกรณี init() รันก่อน ConnectionDB()
+	_ = godotenv.Load()
 
 	allowedOrigins = make(map[string]bool)
 	log.Println("Initializing CORS origins...")
 
+	// Origin สำหรับรัน local / LAN ของ Vite
+	addOrigin("http://localhost:5173")
+	addOrigin("http://127.0.0.1:5173")
+	addOrigin("http://192.168.1.115:5173")
 
-	if frontendURL != "" {
-		allowedOrigins[frontendURL] = true
-		log.Printf("✅ Added Production CORS origin: %s", frontendURL)
-	} else {
-		log.Println("⚠️ 'DOMAIN' environment variable not set. Production frontend may not connect.")
-	}
-
+	// Origin จาก env (รองรับทั้ง DOMAIN และ FRONTEND_URL)
+	addOrigin(os.Getenv("DOMAIN"))
+	addOrigin(os.Getenv("FRONTEND_URL"))
 }
 
 func CORSMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
+		c.Writer.Header().Set("Vary", "Origin")
+
 		if allowedOrigins[origin] {
 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
@@ -732,3 +744,40 @@ func CORSMiddleware() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// func init() {
+
+// 	frontendURL := os.Getenv("DOMAIN")
+
+
+// 	allowedOrigins = make(map[string]bool)
+// 	log.Println("Initializing CORS origins...")
+
+
+// 	if frontendURL != "" {
+// 		allowedOrigins[frontendURL] = true
+// 		log.Printf("✅ Added Production CORS origin: %s", frontendURL)
+// 	} else {
+// 		log.Println("⚠️ 'DOMAIN' environment variable not set. Production frontend may not connect.")
+// 	}
+
+// }
+
+// func CORSMiddleware() gin.HandlerFunc {
+// 	return func(c *gin.Context) {
+// 		origin := c.Request.Header.Get("Origin")
+// 		if allowedOrigins[origin] {
+// 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
+// 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
+// 			c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
+// 			c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE, PATCH")
+// 		}
+
+// 		if c.Request.Method == "OPTIONS" {
+// 			c.AbortWithStatus(204)
+// 			return
+// 		}
+
+// 		c.Next()
+// 	}
+// }

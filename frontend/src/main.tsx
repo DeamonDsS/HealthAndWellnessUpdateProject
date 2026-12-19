@@ -193,7 +193,7 @@ const adminRoutes = [
           { path: "users", element: <UserManage /> },
           { path: "request", element: <TrainingRequestAdmin /> },
           { path: "submission", element: <HealthSubmissionAdmin /> },
-          { path: "water-dashboard", element: <WaterAdminDashboard /> }
+          { path: "water-dashboard", element: <WaterAdminDashboard /> },
           { path: "point", element: <LeaderboardAdminDashboard /> }
         ],
       },

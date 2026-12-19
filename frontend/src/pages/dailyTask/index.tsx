@@ -15,7 +15,6 @@ interface DailyTaskContext {
 }
 
 const DailyTaskPage: React.FC = () => {
-  // Use Outlet context passed from DashboardLayout
   const { onOpenQuests, userPoints } = useOutletContext<DailyTaskContext>();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -31,7 +30,7 @@ const DailyTaskPage: React.FC = () => {
     visible: {
       opacity: 1,
       transition: {
-        staggerChildren: 0.15, // <-- ทำให้ Component ลูกทยอยแสดงผลห่างกัน 0.15 วินาที
+        staggerChildren: 0.15, // ทำให้ Component ลูกทยอยแสดงผลห่างกัน 0.15 วินาที
       },
     },
   };
@@ -80,7 +79,6 @@ const DailyTaskPage: React.FC = () => {
         <div className="max-w-7xl mx-auto">
 
       <div className="p-6">
-         {/* ✅✅✅ แก้ไขจาก exitBeforeEnter เป็น mode="wait" ✅✅✅ */}
         <AnimatePresence mode="wait">
           {isSubmitting ? (
             <motion.div
