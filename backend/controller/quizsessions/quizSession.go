@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 
+	"github.com/healthy/utils/access"
 	"github.com/healthy/utils/timeutil"
 	"github.com/healthy/utils/authctx"
 	"github.com/healthy/services/points"
@@ -33,50 +33,52 @@ type QuizSessionStartPayload struct {
 	QuizListID uint `json:"quiz_list_id" binding:"required"`
 }
 
-// GetAll - ดึง QuizSession ทั้งหมด
+// GetAll (admin เท่านั้นที่ route)
 func GetAll(c *gin.Context) {
 	var sessions []entity.QuizSession
-	db := config.DB()
-
-	if result := db.Preload("User").Preload("Attempts").Find(&sessions); result.Error != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
+	if err := config.DB().Preload("User", access.PublicUser).Preload("Attempts").Find(&sessions).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
 	c.JSON(http.StatusOK, sessions)
 }
 
-// Get - ดึง QuizSession ตาม ID
+// Get - เจ้าของหรือ admin เท่านั้น
 func Get(c *gin.Context) {
 	id, ok := authctx.ParamID(c, "id")
 	if !ok {
 		return
 	}
-	var session entity.QuizSession
 	db := config.DB()
-
-	if result := db.Preload("User").Preload("Attempts").First(&session, id); result.Error != nil {
+	var session entity.QuizSession
+	if err := db.First(&session, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
 		return
 	}
+	if !access.CanAccessUser(c, session.UserID) {
+		return
+	}
+	db.Preload("User", access.PublicUser).Preload("Attempts").First(&session, session.ID)
 	c.JSON(http.StatusOK, session)
 }
 
+// GET /quiz/session/user/:id
 func GetSessionByUserId(c *gin.Context) {
-    id := c.Param("id")
-    var sessions []entity.QuizSession // <-- slice, not struct
-    db := config.DB()
-
-    if result := db.Preload("User").Preload("Attempts").Where("user_id = ?", id).Find(&sessions); result.Error != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
-        return
-    }
-
-    if len(sessions) == 0 {
-        c.JSON(http.StatusNotFound, gin.H{"error": "No sessions found"})
-        return
-    }
-
-    c.JSON(http.StatusOK, sessions) // return array
+	uid, ok := access.RequireUserParam(c, "id")
+	if !ok {
+		return
+	}
+	var sessions []entity.QuizSession
+	if err := config.DB().Preload("User", access.PublicUser).Preload("Attempts").
+		Where("user_id = ?", uid).Find(&sessions).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	if len(sessions) == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No sessions found"})
+		return
+	}
+	c.JSON(http.StatusOK, sessions)
 }
 
 func Create(c *gin.Context) {
@@ -208,62 +210,21 @@ func Delete(c *gin.Context) {
 }
 
 
-// HasPlayedToday checks if a user has played any quiz today
+// HasPlayedToday
 func HasPlayedToday(c *gin.Context) {
-	// Extract and validate user ID
-	userID, err := extractAndValidateUserID(c)
+	uid, ok := access.RequireUserParam(c, "userId")
+	if !ok {
+		return
+	}
+	playedToday, err := checkUserPlayedToday(config.DB(), int(uid))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid user ID",
-			"message": err.Error(),
-		})
+		log.Printf("Error checking if user %d played today: %v", uid, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check user activity"})
 		return
 	}
-
-	// Get database connection
-	db := config.DB()
-	if db == nil {
-		log.Printf("Database connection failed for user %d", userID)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Database connection unavailable",
-		})
-		return
-	}
-
-	// Check if user played today
-	playedToday, err := checkUserPlayedToday(db, userID)
-	if err != nil {
-		log.Printf("Error checking if user %d played today: %v", userID, err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to check user activity",
-		})
-		return
-	}
-
-	// Return success response - simplified to match your frontend expectation
-	c.JSON(http.StatusOK, gin.H{
-		"playedToday": playedToday,
-	})
+	c.JSON(http.StatusOK, gin.H{"playedToday": playedToday})
 }
 
-// extractAndValidateUserID extracts user ID from URL parameter and validates it
-func extractAndValidateUserID(c *gin.Context) (int, error) {
-	userIdStr := c.Param("userId")
-	if userIdStr == "" {
-		return 0, fmt.Errorf("user ID parameter is required")
-	}
-
-	userID, err := strconv.Atoi(userIdStr)
-	if err != nil {
-		return 0, fmt.Errorf("user ID must be a valid integer: %v", err)
-	}
-
-	if userID <= 0 {
-		return 0, fmt.Errorf("user ID must be greater than 0")
-	}
-
-	return userID, nil
-}
 
 func checkUserPlayedToday(db *gorm.DB, userID int) (bool, error) {
 	start := timeutil.Today()
@@ -278,60 +239,24 @@ func checkUserPlayedToday(db *gorm.DB, userID int) (bool, error) {
 	return count > 0, nil
 }
 
-// Alternative implementation using EXISTS for better performance on large datasets
-func checkUserPlayedTodayOptimized(db *gorm.DB, userID int) (bool, error) {
-	today := time.Now().UTC().Format("2006-01-02")
-	
-	var exists bool
-	result := db.Model(&entity.QuizSession{}).
-		Select("1").
-		Where("user_id = ? AND DATE(started_at) = ?", userID, today).
-		Limit(1).
-		Find(&exists)
-	
-	if result.Error != nil {
-		return false, fmt.Errorf("database query failed: %v", result.Error)
-	}
-
-	return result.RowsAffected > 0, nil
-}
-
-// HasUserAttemptedQuizList ตรวจสอบว่า User ได้ทำ QuizList ที่ระบุไปแล้วหรือยัง
+// HasUserAttemptedQuizList
 func HasUserAttemptedQuizList(c *gin.Context) {
-	// 1. ดึง userID และ quizListID จาก URL
-	userIDStr := c.Param("userId")
-	quizListIDStr := c.Param("quizListId")
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"} )
+	userID, ok := access.RequireUserParam(c, "userId")
+	if !ok {
 		return
 	}
-
-	quizListID, err := strconv.Atoi(quizListIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid quiz list ID"} )
+	quizListID, ok := authctx.ParamID(c, "quizListId")
+	if !ok {
 		return
 	}
-
-	db := config.DB()
 	var count int64
-
-	// 2. [ส่วนที่แก้ไข] เพิ่มเงื่อนไข `ended_at IS NOT NULL`
-	// ตรวจสอบในตาราง quiz_sessions ว่ามี record ที่ตรงกับ user_id และ quiz_list_id
-	// และต้องมี ended_at (เล่นจนจบ) ด้วย
-	result := db.Model(&entity.QuizSession{}).
+	if err := config.DB().Model(&entity.QuizSession{}).
 		Where("user_id = ? AND quiz_list_id = ? AND ended_at IS NOT NULL", userID, quizListID).
-		Count(&count)
-
-	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"} )
+		Count(&count).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
 		return
 	}
-
-	// 3. ส่งผลลัพธ์กลับไป
-	// ถ้า count > 0 แสดงว่าเคยทำจบแล้ว
-	c.JSON(http.StatusOK, gin.H{"has_attempted": count > 0} )
+	c.JSON(http.StatusOK, gin.H{"has_attempted": count > 0})
 }
 
 func GetAllForAdmin(c *gin.Context) {
@@ -346,29 +271,22 @@ func GetAllForAdmin(c *gin.Context) {
 	c.JSON(http.StatusOK, sessions )
 }
 
-// GetSessionsByQuizListID ดึงข้อมูล session ทั้งหมดที่เกี่ยวกับ quiz list ที่ระบุ
+// GetSessionsByQuizListID - user ทั่วไปไม่เห็น email, admin เห็นได้
 func GetSessionsByQuizListID(c *gin.Context) {
-	quizListIDStr := c.Param("quizListId")
-	quizListID, err := strconv.Atoi(quizListIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid quiz list ID"} )
+	quizListID, ok := authctx.ParamID(c, "quizListId")
+	if !ok {
 		return
 	}
-
+	userSel := access.PublicUser
+	if access.IsAdmin(c) {
+		userSel = access.AdminUser
+	}
 	var sessions []entity.QuizSession
-	db := config.DB()
-
-	// ใช้ Preload("User") เพื่อดึงข้อมูลผู้ใช้มาพร้อมกัน
-	// และกรองเฉพาะ session ที่ทำเสร็จแล้ว (มี ended_at)
-	result := db.Preload("User").
+	if err := config.DB().Preload("User", userSel).
 		Where("quiz_list_id = ? AND ended_at IS NOT NULL", quizListID).
-		Order("created_at desc"). // เรียงจากล่าสุดไปเก่าสุด
-		Find(&sessions)
-
-	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"} )
+		Order("created_at desc").Find(&sessions).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
 		return
 	}
-
-	c.JSON(http.StatusOK, sessions )
+	c.JSON(http.StatusOK, sessions)
 }

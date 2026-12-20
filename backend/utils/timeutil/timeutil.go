@@ -12,3 +12,9 @@ func DateOf(t time.Time) time.Time {
 }
 
 func Today() time.Time { return DateOf(time.Now()) }
+
+// DateOnly คืนวันที่ตามเวลาไทยของ t ในรูป 00:00 UTC ให้คอลัมน์ type:date ได้วันที่ตรงเสมอ
+func DateOnly(t time.Time) time.Time {
+	d := DateOf(t)
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+}

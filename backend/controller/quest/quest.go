@@ -3,6 +3,8 @@ package quest
 import (
 	"net/http"
 
+    "github.com/healthy/utils/access"
+    "github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -17,7 +19,7 @@ type QuestPayload struct {
     Points      uint   `json:"quest_points"`
     DayOfWeek   *uint8  `json:"day_of_week" binding:"min=0,max=6"`
     Thumbnail   string `json:"thumbnail"`
-    IsActive    *bool  `json:"is_active"` // pointer so we can detect null vs false
+    IsActive    *bool  `json:"is_active"`
     UserID      uint   `json:"user_id" binding:"required"`
 }
 
@@ -38,7 +40,7 @@ func GetAll(c *gin.Context) {
 	var quest []entity.Quest
 	db := config.DB()
 
-	if result := db.Preload("User").Find(&quest); result.Error != nil {
+	if result := db.Preload("User", access.PublicUser).Find(&quest); result.Error != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
 		return
 	}
@@ -47,11 +49,14 @@ func GetAll(c *gin.Context) {
 }
 
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var quest entity.Quest
 	db := config.DB()
 
-	if result := db.Preload("User").First(&quest, id); result.Error != nil {
+	if result := db.Preload("User", access.PublicUser).First(&quest, id); result.Error != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
 		return
 	}
@@ -113,41 +118,53 @@ func Update(c *gin.Context) {
         return
     }
 
-    // --- วิธีอัปเดตที่ดีกว่า: อัปเดตเฉพาะค่าที่ส่งมา ---
-    // ใช้ map เพื่อป้องกันการเขียนทับค่าเดิมด้วยค่าว่าง (zero-value)
-    updates := make(map[string]interface{})
+    if payload.Title != "" { quest.Title = payload.Title }
+	if payload.Description != "" { quest.Description = payload.Description }
+	if payload.VideoURL != "" { quest.VideoURL = payload.VideoURL }
+	if payload.Thumbnail != "" { quest.Thumbnail = payload.Thumbnail }
+	if payload.Duration > 0 { quest.Duration = payload.Duration }
+	if payload.Points > 0 { quest.Points = payload.Points }
+	if payload.DayOfWeek != nil { quest.DayOfWeek = *payload.DayOfWeek }
+	if payload.IsActive != nil { quest.IsActive = *payload.IsActive }
+	if err := db.Save(&quest).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
 
-    if payload.Title != "" {
-        updates["title"] = payload.Title
-    }
-    if payload.Description != "" {
-        updates["description"] = payload.Description
-    }
-    if payload.VideoURL != "" {
-        updates["video_url"] = payload.VideoURL
-    }
-    if payload.Thumbnail != "" {
-        updates["thumbnail"] = payload.Thumbnail
-    }
-    if payload.Duration > 0 {
-        updates["duration"] = payload.Duration
-    }
-    if payload.Points > 0 {
-        updates["points"] = payload.Points
-    }
-    if payload.DayOfWeek != nil {
-        updates["day_of_week"] = *payload.DayOfWeek
-    }
-    if payload.IsActive != nil {
-        updates["is_active"] = *payload.IsActive
-    }
+    // // อัปเดตเฉพาะค่าที่ส่งมา ใช้ map เพื่อป้องกันการเขียนทับค่าเดิมด้วยค่าว่าง
+    // updates := make(map[string]interface{})
 
-    if len(updates) > 0 {
-        if err := db.Model(&quest).Updates(updates).Error; err != nil {
-            c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error( )})
-            return
-        }
-    }
+    // if payload.Title != "" {
+    //     updates["title"] = payload.Title
+    // }
+    // if payload.Description != "" {
+    //     updates["description"] = payload.Description
+    // }
+    // if payload.VideoURL != "" {
+    //     updates["video_url"] = payload.VideoURL
+    // }
+    // if payload.Thumbnail != "" {
+    //     updates["thumbnail"] = payload.Thumbnail
+    // }
+    // if payload.Duration > 0 {
+    //     updates["duration"] = payload.Duration
+    // }
+    // if payload.Points > 0 {
+    //     updates["points"] = payload.Points
+    // }
+    // if payload.DayOfWeek != nil {
+    //     updates["day_of_week"] = *payload.DayOfWeek
+    // }
+    // if payload.IsActive != nil {
+    //     updates["is_active"] = *payload.IsActive
+    // }
+
+    // if len(updates) > 0 {
+    //     if err := db.Model(&quest).Updates(updates).Error; err != nil {
+    //         c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error( )})
+    //         return
+    //     }
+    // }
     
     services.ActivityLog(c, 2, 12, quest.ID, services.GetTokenUser(c))
     c.JSON(http.StatusOK, gin.H{"message": "Quest updated", "data": quest} )

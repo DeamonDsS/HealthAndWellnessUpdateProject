@@ -20,3 +20,15 @@ func TestDateOf_EarlyMorningThaiTime(t *testing.T) {
 		t.Fatalf("sanity check failed: %s", old)
 	}
 }
+
+func TestDateOnly(t *testing.T) {
+	in := time.Date(2026, 12, 21, 3, 0, 0, 0, BKK) // 03:00 ไทย = 20:00 UTC ของวันที่ 20
+	want := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	if got := DateOnly(in); !got.Equal(want) {
+		t.Fatalf("DateOnly = %v, want %v", got, want)
+	}
+	// วิธีเดิมได้วันที่ผิด
+	if in.Truncate(24*time.Hour).Format("2006-01-02") != "2026-12-20" {
+		t.Fatal("expected old Truncate to give the previous day")
+	}
+}

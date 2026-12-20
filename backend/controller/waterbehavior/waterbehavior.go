@@ -236,6 +236,19 @@ func CalculatePersonalizedWaterGoal(db *gorm.DB, userID uint) (minML int, maxML 
 	minML = int(finalMinLiters * 1000)
 	maxML = int(finalMaxLiters * 1000)
 
+	// โรคที่มีแต่เพดานสูงสุด (min = 0) ทำให้เป้าเป็น 0 -> ไม่ได้แต้ม/streak
+	// ใช้ค่าตามน้ำหนัก แต่ไม่เกินเพดานของโรค
+	if minML <= 0 {
+		base := DEFAULT_MIN_ML
+		if healthStat.WeightKg > 0 {
+			base = int(healthStat.WeightKg * 30)
+		}
+		if base > maxML {
+			base = maxML
+		}
+		minML = base
+	}
+
 	log.Printf("INFO: Determined personalized goal for user %d based on disease guidelines: %d-%d ml", userID, minML, maxML)
 	return minML, maxML
 }

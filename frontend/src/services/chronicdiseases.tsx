@@ -36,6 +36,7 @@ const requestOptions = {
 const publicRequestOptions = {
   headers: {
     "Content-Type": "application/json",
+    Authorization: `Bearer ${localStorage.getItem("token")}`,
   },
 };
 
