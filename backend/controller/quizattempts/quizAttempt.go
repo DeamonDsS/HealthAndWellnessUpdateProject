@@ -80,17 +80,18 @@ func Create(c *gin.Context) {
 	}
 	var p QuizAttemptPayload
 	if err := c.ShouldBindJSON(&p); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
 		return
 	}
 
 	var (
-		attempt   entity.QuizAttempt
-		isCorrect bool
-		awarded   uint
+		attempt         entity.QuizAttempt
+		isCorrect       bool
+		awarded         uint
+		correctChoiceID uint
+		explanation     string
 	)
 	err := config.DB().Transaction(func(tx *gorm.DB) error {
-		// ล็อกแถว session: ตอบพร้อมกันหลาย request จะเข้าคิวทีละคน
 		var session entity.QuizSession
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, p.SessionID).Error; err != nil {
 			return err
@@ -103,8 +104,7 @@ func Create(c *gin.Context) {
 		}
 
 		var question entity.QuizQuestion
-		err := tx.Where("id = ? AND quiz_list_id = (SELECT quiz_list_id FROM quiz_sessions WHERE id = ?)",
-			p.QuestionID, p.SessionID).First(&question).Error
+		err := tx.Where("id = ? AND quiz_list_id = ?", p.QuestionID, session.QuizListID).First(&question).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return errBadQuestion
 		} else if err != nil {
@@ -112,8 +112,10 @@ func Create(c *gin.Context) {
 		}
 
 		var dup int64
-		tx.Model(&entity.QuizAttempt{}).
-			Where("session_id = ? AND question_id = ?", p.SessionID, p.QuestionID).Count(&dup)
+		if err := tx.Model(&entity.QuizAttempt{}).
+			Where("session_id = ? AND question_id = ?", p.SessionID, p.QuestionID).Count(&dup).Error; err != nil {
+			return err
+		}
 		if dup > 0 {
 			return errAlreadyAnswered
 		}
@@ -130,6 +132,16 @@ func Create(c *gin.Context) {
 			}
 			isCorrect = row.IsCorrect
 		}
+
+		// เฉลย (ส่งกลับได้เพราะตอบข้อนี้ไปแล้ว และตอบซ้ำไม่ได้)
+		var correct struct{ ID uint }
+		err = tx.Model(&entity.QuizChoice{}).Select("id").
+			Where("question_id = ? AND is_correct = ?", question.ID, true).Take(&correct).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		correctChoiceID = correct.ID
+		explanation = question.Explanation
 
 		attempt = entity.QuizAttempt{
 			SessionID: p.SessionID, UserID: userID, QuestionID: p.QuestionID,
@@ -154,7 +166,10 @@ func Create(c *gin.Context) {
 
 	switch {
 	case err == nil:
-		c.JSON(http.StatusCreated, gin.H{"data": attempt, "is_correct": isCorrect, "points_awarded": awarded})
+		c.JSON(http.StatusCreated, gin.H{
+			"data": attempt, "is_correct": isCorrect, "points_awarded": awarded,
+			"correct_choice_id": correctChoiceID, "explanation": explanation,
+		})
 	case errors.Is(err, errForbidden):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 	case errors.Is(err, errSessionEnded), errors.Is(err, errAlreadyAnswered):

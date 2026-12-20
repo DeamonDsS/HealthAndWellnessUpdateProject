@@ -4,18 +4,17 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/healthy/utils/access"
+    "github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
-
 )
 
 // Payload สำหรับรับ JSON
 type ChronicDiseasePayload struct {
 	Name string `json:"name" binding:"required"`
 }
-
-// ------------------------ GET ------------------------
 
 // GET /chronic-diseases
 func GetAll(c *gin.Context) {
@@ -52,8 +51,6 @@ func Get(c *gin.Context) {
 	c.JSON(http.StatusOK, disease)
 }
 
-// ------------------------ POST ------------------------
-
 // POST /chronic-diseases
 func Create(c *gin.Context) {
 	log.Println("🟢 Create chronic disease called")
@@ -84,8 +81,6 @@ func Create(c *gin.Context) {
 		"data": disease,
 	})
 }
-
-// ------------------------ PUT ------------------------
 
 // PUT /chronic-diseases/:id
 func Update(c *gin.Context) {
@@ -125,8 +120,6 @@ func Update(c *gin.Context) {
 	})
 }
 
-// ------------------------ DELETE ------------------------
-
 // DELETE /chronic-diseases/:id
 func Delete(c *gin.Context) {
 	id := c.Param("id")
@@ -158,15 +151,21 @@ func Delete(c *gin.Context) {
 
 // GET /healthstats/:healthstats_id/adjusted-water-intake
 func CalculateAdjustedWaterIntake(c *gin.Context) {
-	healthStatsID := c.Param("healthstats_id")
-	log.Printf("🔵 Calculate adjusted water intake for HealthStats ID: %s", healthStatsID)
+	// healthStatsID := c.Param("healthstats_id")
+	healthStatsID, ok := authctx.ParamID(c, "healthstats_id"); if !ok { return }
+	log.Printf("🔵 Calculate adjusted water intake for HealthStats ID: %d", healthStatsID)
 
 	db := config.DB()
 
 	var healthStats entity.Healthstats
 	if err := db.Preload("ChronicDiseases").First(&healthStats, healthStatsID).Error; err != nil {
-		log.Printf("❌ HealthStats not found, ID: %s, error: %v", healthStatsID, err)
+		log.Printf("❌ HealthStats not found, ID: %d, error: %v", healthStatsID, err)
 		c.JSON(http.StatusNotFound, gin.H{"error": "Health stats not found"})
+		return
+	}
+
+	if !access.CanAccessUser(c, healthStats.UserID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return
 	}
 
@@ -192,7 +191,7 @@ func CalculateAdjustedWaterIntake(c *gin.Context) {
 			if waterIntake.MinIntakeLiters > totalMinIntake {
 				totalMinIntake = waterIntake.MinIntakeLiters
 			}
-			// แก้ไข: ต้องเช็ค totalMaxIntake != 0 แยกกัน เพื่อให้ทำงานถูกต้องในรอบแรก
+			// ต้องเช็ค totalMaxIntake != 0 แยกกัน เพื่อให้ทำงานถูกต้องในรอบแรก
 			if totalMaxIntake == 0 || (waterIntake.MaxIntakeLiters != 0 && waterIntake.MaxIntakeLiters < totalMaxIntake) {
 				totalMaxIntake = waterIntake.MaxIntakeLiters
 			}
@@ -213,9 +212,9 @@ func CalculateAdjustedWaterIntake(c *gin.Context) {
 		return
 	}
 
-	// ✅✅✅ FIX: เพิ่ม Logic ตรวจสอบความขัดแย้ง ✅✅✅
+	//Logic ตรวจสอบความขัดแย้ง
 	if totalMinIntake > 0 && totalMaxIntake > 0 && totalMinIntake > totalMaxIntake {
-		log.Printf("⚠️ Conflicting water intake advice for HealthStats ID: %s. Min (%.2f) > Max (%.2f)", healthStatsID, totalMinIntake, totalMaxIntake)
+		log.Printf("⚠️ Conflicting water intake advice for HealthStats ID: %d. Min (%.2f) > Max (%.2f)", healthStatsID, totalMinIntake, totalMaxIntake)
 		
 		// สร้าง Note พิเศษเพื่อแจ้งผู้ใช้
 		conflictingNote := "คำแนะนำการดื่มน้ำสำหรับโรคประจำตัวของคุณมีความขัดแย้งกัน กรุณาปรึกษาแพทย์เพื่อรับคำแนะนำที่ถูกต้องและปลอดภัย"
@@ -227,9 +226,7 @@ func CalculateAdjustedWaterIntake(c *gin.Context) {
 		})
 		return
 	}
-	// ✅✅✅ สิ้นสุดส่วนที่แก้ไข ✅✅✅
-
-
+	
 	log.Printf("✅ Calculated adjusted water intake: %.2f - %.2f liters", totalMinIntake, totalMaxIntake)
 	c.JSON(http.StatusOK, gin.H{
 		"min_intake_liters": totalMinIntake,

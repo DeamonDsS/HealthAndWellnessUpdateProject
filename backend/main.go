@@ -65,14 +65,12 @@ func main() {
 	c := cron.New()
 
 	// Every day at midnight
-	// c.AddFunc("0 0 * * *", dailylogs.AutoCreateDailylogs)
 	c.AddFunc("0 1 * * *", dailylogs.AutoCreateDailylogsFor7Days)
 	
 	// When start server, can remove later
 	dailylogs.AutoCreateDailylogsFor7Days()
 	
 
-	
 	telegramBotToken := os.Getenv("TELEGRAM_BOT_TOKEN")
 	telegramChatIDsStr := os.Getenv("TELEGRAM_CHAT_IDS")
 

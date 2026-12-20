@@ -38,3 +38,13 @@ func RequireUserParam(c *gin.Context, name string) (uint, bool) {
 	}
 	return id, CanAccessUser(c, id)
 }
+
+// IsAdmin เช็ก role จาก DB (ตรงกับ CanAccessUser) ใช้เลือกว่าจะส่งข้อมูลระดับไหน
+func IsAdmin(c *gin.Context) bool {
+	uid, ok := authctx.UserID(c)
+	if !ok {
+		return false
+	}
+	var u entity.User
+	return config.DB().Select("id", "role_id").First(&u, uid).Error == nil && u.RoleID == AdminRoleID
+}

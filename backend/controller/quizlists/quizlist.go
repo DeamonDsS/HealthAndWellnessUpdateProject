@@ -3,9 +3,10 @@ package quizlists
 import (
 	"net/http"
 
+	"github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
-	"github.com/healthy/config" // Assuming same config package
-	"github.com/healthy/entity" // Assuming same entity package
+	"github.com/healthy/config" 
+	"github.com/healthy/entity"
 	"github.com/healthy/services"
 	"gorm.io/gorm"
 )
@@ -106,7 +107,10 @@ func GetAllQuizLists(c *gin.Context) {
 
 // GetQuizListByID retrieves a single quiz list by its ID, including all its questions and choices.
 func GetQuizListByID(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var quizList entity.QuizList
 	db := config.DB()
 
@@ -123,7 +127,10 @@ func GetQuizListByID(c *gin.Context) {
 // GORM's default behavior will handle associated records based on your database's foreign key constraints.
 // For a clean delete, you might need to configure cascading deletes.
 func DeleteQuizList(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	// We must first load the list to ensure it exists.

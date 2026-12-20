@@ -2,6 +2,8 @@ package quizquestions
 
 import (
 	"net/http"
+	
+	"github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -39,7 +41,10 @@ func GetAll(c *gin.Context) {
 }
 
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var question entity.QuizQuestion
 	db := config.DB()
 
@@ -109,7 +114,10 @@ func CreateWithEndpoint(c *gin.Context) {
 }
 
 func Update(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var payload QuizQuestionPayload
 
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -138,7 +146,10 @@ func Update(c *gin.Context) {
 }
 
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	var question entity.QuizQuestion

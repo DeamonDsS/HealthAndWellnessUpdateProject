@@ -13,6 +13,7 @@ import (
 	"github.com/healthy/services/water"
 	"github.com/healthy/services/points"
 	"github.com/healthy/utils/timeutil"
+	"github.com/healthy/utils/authctx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -219,8 +220,12 @@ func Get(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var record entity.Waterintake
-	if err := config.DB().Preload("Dailylog").First(&record, c.Param("id")).Error; err != nil {
+	if err := config.DB().Preload("Dailylog").First(&record, id).Error; err != nil {
 		respondErr(c, err)
 		return
 	}
@@ -240,8 +245,12 @@ func GetByDailyLogID(c *gin.Context) {
 	}
 	db := config.DB()
 
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var dl entity.Dailylog
-	if err := db.First(&dl, c.Param("id")).Error; err != nil {
+	if err := db.First(&dl, id).Error; err != nil {
 		respondErr(c, err)
 		return
 	}
@@ -375,6 +384,7 @@ func Update(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
+	
 	var p WaterintakePayload
 	if err := c.ShouldBindJSON(&p); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
@@ -385,9 +395,13 @@ func Update(c *gin.Context) {
 		return
 	}
 
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 	var record entity.Waterintake
-	if err := db.Preload("Dailylog").First(&record, c.Param("id")).Error; err != nil {
+	if err := db.Preload("Dailylog").First(&record, id).Error; err != nil {
 		respondErr(c, err)
 		return
 	}
@@ -439,9 +453,14 @@ func Delete(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
+	
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 	var record entity.Waterintake
-	if err := db.Preload("Dailylog").First(&record, c.Param("id")).Error; err != nil {
+	if err := db.Preload("Dailylog").First(&record, id).Error; err != nil {
 		respondErr(c, err)
 		return
 	}

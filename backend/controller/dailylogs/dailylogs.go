@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/healthy/utils/timeutil"
 	"github.com/healthy/utils/access" 
 	"github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
@@ -65,16 +66,12 @@ func Get(c *gin.Context) {
 	c.JSON(http.StatusOK, log)
 }
 
-// logDate คือจุดเดียวที่กำหนดว่า "วันนี้" ของ dailylog เป็นค่าอะไร
-// คงพฤติกรรมเดิมไว้ก่อน (ยังไม่เห็น timeutil) พอยืนยัน API แล้วเปลี่ยนที่นี่ที่เดียว
-// เช่น return timeutil.DateOf(t)  <- ชื่อ/signature เป็นการเดา
-func logDate(t time.Time) time.Time { return t.Truncate(24 * time.Hour) }
+func logDate(t time.Time) time.Time { return timeutil.DateOnly(t) }
 
-// findOrCreateLog คืน (log, created, error) ปลอดภัยเมื่อ request มาพร้อมกัน
-// (ต้องมี unique index ด้วย ดู SQL ด้านล่าง)
 func findOrCreateLog(db *gorm.DB, userID uint, date time.Time) (entity.Dailylog, bool, error) {
+	day := date.Format("2006-01-02") // เทียบเป็นสตริงวันที่ ไม่ผูกกับ timezone ของ session
 	var log entity.Dailylog
-	err := db.Where("user_id = ? AND date = ?", userID, date).First(&log).Error
+	err := db.Where("user_id = ? AND date = ?", userID, day).First(&log).Error
 	if err == nil {
 		return log, false, nil
 	}
@@ -83,8 +80,7 @@ func findOrCreateLog(db *gorm.DB, userID uint, date time.Time) (entity.Dailylog,
 	}
 	log = entity.Dailylog{UserID: userID, Date: date}
 	if err := db.Create(&log).Error; err != nil {
-		// ชน unique index จาก request พร้อมกัน -> อ่านซ้ำ
-		if e2 := db.Where("user_id = ? AND date = ?", userID, date).First(&log).Error; e2 == nil {
+		if e2 := db.Where("user_id = ? AND date = ?", userID, day).First(&log).Error; e2 == nil {
 			return log, false, nil
 		}
 		return log, false, err
@@ -154,14 +150,7 @@ func GetTodayDailylogID(c *gin.Context) {
 	var dailylog entity.Dailylog
 	db := config.DB()
 
-	// 1. กำหนดช่วงเวลาของ "วันนี้"
-	now := time.Now()
-	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	endOfDay := startOfDay.Add(24 * time.Hour)
-
-	// 2. Query โดยใช้เงื่อนไข "ระหว่าง" (BETWEEN)
-	// วิธีนี้จะแม่นยำที่สุด เพราะครอบคลุมเวลาตั้งแต่ 00:00:00 ถึง 23:59:59
-	err := db.Where("user_id = ? AND date >= ? AND date < ?", userID, startOfDay, endOfDay).First(&dailylog).Error
+	err := db.Where("user_id = ? AND date = ?", userID, timeutil.Today().Format("2006-01-02")).First(&dailylog).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Dailylog not found for today"} )
@@ -230,7 +219,7 @@ func AutoCreateDailylogs() {
 		return
 	}
 
-	today := time.Now().Truncate(24 * time.Hour)
+	today := timeutil.DateOnly(time.Now())
 
 	for _, user := range users {
 		var existing entity.Dailylog
@@ -268,8 +257,7 @@ func AutoCreateDailylogsFor7Days() {
 		return
 	}
 
-	// Get today's date truncated to start of day
-	today := time.Now().Truncate(24 * time.Hour)
+	today := timeutil.DateOnly(time.Now())
 
 	// Create logs for 7 days starting from today
 	for i := 0; i < 7; i++ {
