@@ -21,7 +21,6 @@ import {
   ApproveDailysubmission,
   RejectDailysubmission,
 } from "../../services/dailysubmission";
-import { UpdateLeaderboardByUserId } from "../../services/leaderboard";
 import { useUserID, useUserName } from "../pub/decodetoken";
 import { CreateNotification } from "../../services/notification";
 import { Headdashbord } from "../pub/headdashbord";
@@ -541,25 +540,28 @@ const HealthSubmissionAdmin: React.FC<AdminDashboardProps> = ({
     user_id: number
   ) => {
     try {
-      if (action === "approve") {
-        await ApproveDailysubmission(submissionId, reason);
-        try {
-          await UpdateLeaderboardByUserId(user_id, { point: 30 });
-        } catch (err) {
-          console.error("Failed to update leaderboard:", err);
-        }
-        if (numericId != 1) {
-          await CreateNotification({
-            content: `${SenderName} ได้ตรวจสอบกิจกรรมของคุณเรียบร้อยแล้ว`,
-            target_id: submissionId,
-            user_id: numericId,
-            receiver_id: user_id,
-            target_type_id: 10,
-            link: FNUrl + "/healthmain",
-          });
-        }
-      } else {
-        await RejectDailysubmission(submissionId, reason);
+      const res =
+        action === "approve"
+          ? await ApproveDailysubmission(submissionId, reason)
+          : await RejectDailysubmission(submissionId, reason);
+
+      // service ใช้ .catch(e => e.response) จึงไม่ throw ต้องเช็กสถานะเอง
+      if (!res || res.status !== 200) {
+        alert(res?.status === 409 ? "รายการนี้ถูกตัดสินไปแล้ว" : "ทำรายการไม่สำเร็จ");
+        await fetchSubmissions();
+        return;
+      }
+
+      // แต้ม +30 ให้ server เป็นคนเพิ่มตอน approve (res.data.points_awarded)
+      if (action === "approve" && numericId != 1) {
+        await CreateNotification({
+          content: `${SenderName} ได้ตรวจสอบกิจกรรมของคุณเรียบร้อยแล้ว`,
+          target_id: submissionId,
+          user_id: numericId,
+          receiver_id: user_id,
+          target_type_id: 10,
+          link: FNUrl + "/healthmain",
+        });
       }
       await fetchSubmissions();
     } catch (error) {

@@ -14,8 +14,8 @@ type User struct {
 	IsOnline bool `gorm:"default:false" json:"is_online"`
 
 	IsEmailVerified    bool    `gorm:"default:false" json:"is_email_verified"`
-	VerificationToken  *string `gorm:"unique"`
-	ResetPasswordToken *string `gorm:"unique"`
+	VerificationToken  *string `gorm:"unique" json:"-"`
+	ResetPasswordToken *string `gorm:"unique" json:"-"`
 
 	RoleID uint   `json:"role_id"`
 	Roles  *Roles `gorm:"foreignKey:RoleID"`

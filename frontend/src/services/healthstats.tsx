@@ -2,18 +2,13 @@ import { CreateHealthStats, HealthData } from "../interface/healthstats";
 import axios from "axios";
 const apiUrl = import.meta.env.VITE_API_URL;
 
-const Authorization = localStorage.getItem("token");
-
 const requestOptions = {
-
-  headers: {
-
-    "Content-Type": "application/json",
-
-    Authorization: `Bearer ${Authorization}`,
-
+  get headers() {
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${localStorage.getItem("token") ?? ""}`,
+    };
   },
-
 };
 
 async function CreateHealthstats(HealthStats: CreateHealthStats) {
@@ -45,7 +40,7 @@ async function GetHealthstatsByUserId(id: string | number) {
 
 async function GetLastestHealthstatsByUserId(id: string | number) {
   return await axios
-    .get(`${apiUrl}/healthstats/user/${id}/lastest`, requestOptions)
+    .get(`${apiUrl}/healthstats/user/${id}/latest`, requestOptions)
     .then((res) => res)
     .catch((e) => e.response);
 }
@@ -75,7 +70,6 @@ async function DeleteHealthstatsById(id: number | undefined) {
 async function GetHealthTips() {
   try {
     const res = await axios.get(`${apiUrl}/healthstats/tip`, requestOptions);
-    // backend ส่ง {"data": [...]}
     return res.data.data; 
   } catch (e: any) {
     console.error("Error fetching health tips:", e);

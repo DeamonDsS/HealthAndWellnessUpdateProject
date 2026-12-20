@@ -1,177 +1,172 @@
 package point
 
-import(
+import (
 	"net/http"
+	"strconv"
+
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
+	"github.com/healthy/utils/access"
+	"github.com/healthy/utils/authctx"
 )
 
-type PointPayload struct{
-	Point  uint  `json:"point"`
-	UserID uint  `json:"user_id"`
+type PointPayload struct {
+	Point  uint `json:"point"`
+	UserID uint `json:"user_id"`
 }
 
 type RankedPoint struct {
-	Rank  int           `json:"rank"`
+	Rank int `json:"rank"`
 	entity.Point
 }
 
-func GetAll(c *gin.Context) {
-	var point []entity.Point
-	db := config.DB()
+func pageParams(c *gin.Context) (limit, offset int) {
+	limit, _ = strconv.Atoi(c.DefaultQuery("limit", "100"))
+	if limit < 1 || limit > 100 {
+		limit = 100
+	}
+	offset, _ = strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if offset < 0 {
+		offset = 0
+	}
+	return
+}
 
-	if result := db.Preload("User").Find(&point); result.Error != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
+func userExists(id uint) bool {
+	var n int64
+	config.DB().Model(&entity.User{}).Where("id = ?", id).Count(&n)
+	return n > 0
+}
+
+func GetAll(c *gin.Context) {
+	limit, offset := pageParams(c)
+	var rows []entity.Point
+	if err := config.DB().Preload("User", access.PublicUser).
+		Order("id asc").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
-	c.JSON(http.StatusOK, point)
+	c.JSON(http.StatusOK, rows)
 }
 
 func Get(c *gin.Context) {
-	id := c.Param("id")
-	var point entity.Point
-	db := config.DB()
-
-	if result := db.Preload("User").First(&point, id); result.Error != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, point)
+	var row entity.Point
+	if err := config.DB().Preload("User", access.PublicUser).First(&row, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Point not found"})
+		return
+	}
+	c.JSON(http.StatusOK, row)
 }
 
+// POST /point (admin เท่านั้นที่ route)
 func Create(c *gin.Context) {
-	var payload PointPayload
-
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	point := entity.Point{
-		Point: payload.Point,
-		UserID: payload.UserID,
-	}
-
-	db := config.DB()
-	if err := db.Create(&point).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{"message": "Point Create success", "data": point})
-}
-
-func Update(c *gin.Context) {
-	id := c.Param("id")
-	var payload PointPayload
-
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	var p PointPayload
+	if err := c.ShouldBindJSON(&p); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
 		return
 	}
+	if !userExists(p.UserID) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
+		return
+	}
+	row := entity.Point{Point: p.Point, UserID: p.UserID}
+	if err := config.DB().Create(&row).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "Point Create success", "data": row})
+}
 
-	var point entity.Point
+// PUT /point/:id (admin เท่านั้นที่ route)
+func Update(c *gin.Context) {
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
+	var p PointPayload
+	if err := c.ShouldBindJSON(&p); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
+		return
+	}
+	if !userExists(p.UserID) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
+		return
+	}
 	db := config.DB()
-
-	if err := db.First(&point, id).Error; err != nil {
+	var row entity.Point
+	if err := db.First(&row, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "point record not found"})
 		return
 	}
-
-	point.Point = payload.Point
-	point.UserID = payload.UserID
-
-	if err := db.Save(&point).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	row.Point = p.Point
+	row.UserID = p.UserID
+	if err := db.Save(&row).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Point updated", "data": point})
+	c.JSON(http.StatusOK, gin.H{"message": "Point updated", "data": row})
 }
 
+// DELETE /point/:id (admin เท่านั้นที่ route)
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
-
-	var point entity.Point
-	if err := db.First(&point, id).Error; err != nil {
+	var row entity.Point
+	if err := db.First(&row, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
 		return
 	}
-
-	if err := db.Delete(&point).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := db.Delete(&row).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Deleted", "id": point.ID})
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted", "id": row.ID})
 }
 
 func GetAllByPoint(c *gin.Context) {
-	var point []entity.Point
-	db := config.DB()
-
-	result := db.Preload("User").Order("point desc").Find(&point)
-	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
+	limit, offset := pageParams(c)
+	var rows []entity.Point
+	if err := config.DB().Preload("User", access.PublicUser).
+		Order("point desc, id asc").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
-	c.JSON(http.StatusOK, point)
+	c.JSON(http.StatusOK, rows)
 }
 
-// for Large Leaderboard
-// func GetAllByPoint(c *gin.Context) {
-// 	var points []entity.Point
-// 	db := config.DB()
-
-// 	limit := c.DefaultQuery("limit", "10")
-// 	offset := c.DefaultQuery("offset", "0")
-
-// 	if err := db.Preload("User").
-// 		Order("point desc").
-// 		Limit(limit).
-// 		Offset(offset).
-// 		Find(&points).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	c.JSON(http.StatusOK, points)
-// }
-
 func GetByUserID(c *gin.Context) {
-	userID := c.Param("id")
-	var point entity.Point
-	db := config.DB()
-
-	if err := db.Preload("User").Where("user_id = ?", userID).First(&point).Error; err != nil {
+	uid, ok := access.RequireUserParam(c, "id")
+	if !ok {
+		return
+	}
+	var row entity.Point
+	if err := config.DB().Preload("User", access.PublicUser).
+		Where("user_id = ?", uid).First(&row).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Point not found for user"})
 		return
 	}
-
-	c.JSON(http.StatusOK, point)
+	c.JSON(http.StatusOK, row)
 }
 
 func GetRankedPoints(c *gin.Context) {
-	var points []entity.Point
-	db := config.DB()
-
-	if err := db.Preload("User").Order("point desc").Find(&points).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	limit, offset := pageParams(c)
+	var rows []entity.Point
+	if err := config.DB().Preload("User", access.PublicUser).
+		Order("point desc, id asc").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
-	var ranked []RankedPoint
-	for i, p := range points {
-		ranked = append(ranked, RankedPoint{
-			Rank:  i + 1,
-			Point: p,
-		})
+	ranked := make([]RankedPoint, 0, len(rows))
+	for i, p := range rows {
+		ranked = append(ranked, RankedPoint{Rank: offset + i + 1, Point: p})
 	}
-
 	c.JSON(http.StatusOK, ranked)
 }

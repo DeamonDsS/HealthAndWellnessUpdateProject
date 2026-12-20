@@ -67,7 +67,7 @@ func GetAll(c *gin.Context) {
 	var points []entity.Leaderboard
 	db := config.DB()
 
-	if result := db.Preload("User").Preload("Accessory").Find(&points); result.Error != nil {
+	if result := db.Preload("User", publicUser).Preload("Accessory").Find(&points); result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
 		return
 	}
@@ -83,7 +83,7 @@ func Get(c *gin.Context) {
 	var point entity.Leaderboard
 	db := config.DB()
 
-	if result := db.Preload("User").Preload("Accessory").First(&point, id); result.Error != nil {
+	if result := db.Preload("User", publicUser).Preload("Accessory").First(&point, id); result.Error != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Leaderboard not found"})
 		return
 	}
@@ -263,7 +263,7 @@ func GetAllByPoint(c *gin.Context) {
 	var points []entity.Leaderboard
 	db := config.DB()
 
-	result := db.Preload("User").Preload("Accessory").Order("point desc").Find(&points)
+	result := db.Preload("User", publicUser).Preload("Accessory").Order("point desc").Find(&points)
 	if result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
 		return
@@ -357,7 +357,7 @@ func GetRankedPoints(c *gin.Context) {
 	var points []entity.Leaderboard
 	db := config.DB()
 
-	if err := db.Preload("User").Preload("Accessory").Order("point desc").Find(&points).Error; err != nil {
+	if err := db.Preload("User", publicUser).Preload("Accessory").Order("point desc").Find(&points).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -502,4 +502,9 @@ func EnsureMine(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "ok"})
+}
+
+// publicUser เลือกเฉพาะคอลัมน์ที่หน้า leaderboard ต้องใช้ (ต้องมี id ไม่งั้น Preload จับคู่ไม่ได้)
+func publicUser(tx *gorm.DB) *gorm.DB {
+	return tx.Select("id", "user_name", "avatar_url", "is_email_verified")
 }
