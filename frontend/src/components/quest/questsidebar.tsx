@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Play, CheckCircle, Clock, Trophy, X, Calendar, Star, Loader2, Pause, AlertCircle } from 'lucide-react';
 import { useUserID } from '../pub/decodetoken';
 import { GetAllQuest } from '../../services/quest';
-import { UpdateLeaderboardByUserId } from '../../services/leaderboard';
+import { CompleteQuest } from '../../services/points'
 import { isNewWeek } from './date/date';
 import { useTheme } from '../../ThemeProvider';
 
@@ -327,26 +327,7 @@ const QuestsSidebar: React.FC<QuestsSidebarProps> = ({ isOpen, onClose, onPoints
     }
   }, [userId, quests]);
 
-  useEffect(() => {
-  const updateLeaderboardPoints = async (points: number) => {
-    try {
-      const numericUserId = parseInt(userId, 10);
-      await UpdateLeaderboardByUserId(numericUserId, {
-        point: points, // increment by quest points
-      });
-      // console.log(`Leaderboard updated from Quest: +${points} points`);
-    } catch (error) {
-      console.error("Failed to update leaderboard:", error);
-    }
-  };
 
-  // Check if we need to update leaderboard after quest completion
-  if (earnedPoints > 0 && showCompletionModal) {
-    updateLeaderboardPoints(earnedPoints);
-  }
-}, [earnedPoints, showCompletionModal, userId]);
-
-  
  // Save progress
   const saveProgress = (progress: QuestProgress[]) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
@@ -429,27 +410,38 @@ useEffect(() => {
   };
 
 
-  // Modify the completeQuest function to ensure earnedPoints is set before modal
-const completeQuest = (quest: Quest) => {
+const completingRef = useRef(false);
+
+const completeQuest = async (quest: Quest) => {
   const progress = questProgress.find(p => p.questId === quest.id);
-  if (progress?.completed) return; // prevent double completion
+  if (progress?.completed || completingRef.current) return;
+  completingRef.current = true; // timeupdate ยิงถี่ ป้องกันเรียกซ้อน
 
-  const newProgress = questProgress.map(p =>
-    p.questId === quest.id
-      ? { ...p, completed: true, completedAt: new Date() }
-      : p
-  );
-  saveProgress(newProgress);
+  try {
+    const res = await CompleteQuest(quest.id);
+    if (res?.status !== 200) {
+      console.error("Failed to complete quest:", res?.data?.error);
+      return;
+    }
+    const awarded: number = res.data.points_awarded ?? 0;
 
-  setEarnedPoints(quest.points);
-  setShowCompletionModal(true);
-  onPointsEarned(quest.points);
+    const newProgress = questProgress.map(p =>
+      p.questId === quest.id ? { ...p, completed: true, completedAt: new Date() } : p
+    );
+    saveProgress(newProgress);
 
-  if (videoRef.current && videoPlayerType === 'html5') {
-    videoRef.current.pause();
+    if (awarded > 0) {
+      setEarnedPoints(awarded);
+      setShowCompletionModal(true);
+      onPointsEarned(awarded);
+    }
+
+    if (videoRef.current && videoPlayerType === 'html5') videoRef.current.pause();
+    pauseManualTimer();
+    setIsVideoPlaying(false);
+  } finally {
+    completingRef.current = false;
   }
-  pauseManualTimer();
-  setIsVideoPlaying(false);
 };
 
 useEffect(() => {

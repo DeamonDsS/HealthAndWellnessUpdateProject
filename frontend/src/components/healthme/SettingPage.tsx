@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useUserID } from '../pub/decodetoken';
 import { GetAllAccessory } from '../../services/accessory';
-import { GetLeaderboardByUserId, UpdateLeaderboardByUserId } from '../../services/leaderboard';
+import { GetLeaderboardByUserId, UpdateMyAccessory } from '../../services/leaderboard';
 import { accessoryEvents } from '../auth/accessoryEvents';
 import UploadprofileAccessory from '../auth/uploadprofile_accessory';
 import Navbar from '../pub/navbar';
@@ -258,17 +258,15 @@ const SettingsPage: React.FC = () => {
       return;
     }
 
-    const accessoryPayload = {
-      accessory_id: selectedAccessoryObj.id
-    };
-
     try {
-      await UpdateLeaderboardByUserId(numericUserId, accessoryPayload);
-
-      // Only show general success if no name-save failure occurred
-      if (!message || !message.includes('Failed')) {
-        setMessage('Settings saved successfully! ✅');
-      }
+      const res: any = await UpdateMyAccessory(selectedAccessoryObj.id);
+        if (res?.status !== 200) {
+          setMessage(res?.status === 403
+            ? 'แต้มไม่พอสำหรับ accessory นี้ 🔒'
+            : 'Failed to save accessory. Please try again. ❌');
+          return; // finally ด้านล่างยังทำงานตามปกติ
+        }
+        setMessage('Settings saved successfully!');
 
     } catch (error) {
       setMessage('Failed to save accessory. Please try again. ❌');

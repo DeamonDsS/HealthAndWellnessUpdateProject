@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
+
+	"github.com/healthy/utils/authctx"
+	"gorm.io/gorm/clause"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -14,7 +17,7 @@ import (
 type LeaderboardPayload struct {
 	Point       uint  `json:"point"`
 	UserID      uint  `json:"user_id"`
-	AccessoryID *uint `json:"accessory_id"` // Make nullable to match entity
+	AccessoryID *uint `json:"accessory_id"` 
 }
 
 type RankedPoint struct {
@@ -22,14 +25,13 @@ type RankedPoint struct {
 	ID           uint                 `json:"id"`
 	Point        uint                 `json:"point"`
 	User         entity.User          `json:"user"`
-	Accessory    *entity.Accessory    `json:"accessory"` // Make nullable
+	Accessory    *entity.Accessory    `json:"accessory"`
 }
 
-// สร้าง Struct สำหรับ Response โดยเฉพาะ
 type UserLeaderboardResponse struct {
 	ID          uint              `json:"id"`
 	Point       uint              `json:"point"`
-	User        UserResponse      `json:"user"` // ใช้ UserResponse ที่เราจะสร้าง
+	User        UserResponse      `json:"user"`
 	Accessory   *entity.Accessory `json:"accessory"`
 	AccessoryID *uint             `json:"accessory_id"`
 }
@@ -39,11 +41,12 @@ type UserResponse struct {
 	UserName        string `json:"user_name"`
 	AvatarURL       string `json:"avatar_url"`
 	IsEmailVerified bool   `json:"is_email_verified"`
-	AuthProvider    string `json:"auth_provider"` // ฟิลด์ที่เพิ่มเข้ามา
+	AuthProvider    string `json:"auth_provider"`
 }
 
-
-
+type accessoryPayload struct {
+	AccessoryID *uint `json:"accessory_id"` // null หรือ 0 = ถอดออก
+}
 
 func validateLeaderboardPayload(db *gorm.DB, payload *LeaderboardPayload) error {
 	// Validate UserID
@@ -73,7 +76,10 @@ func GetAll(c *gin.Context) {
 }
 
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var point entity.Leaderboard
 	db := config.DB()
 
@@ -128,7 +134,10 @@ func Create(c *gin.Context) {
 }
 
 func Update(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var payload LeaderboardPayload
 
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -200,12 +209,12 @@ func UpdateLeaderboardByUserID(c *gin.Context) {
 		return
 	}
 
-	// ✅ Increment points if provided
+	// Increment points if provided
 	if payload.Point > 0 {
 		point.Point += payload.Point
 	}
 
-	// ✅ Only update AccessoryID if provided (don’t overwrite with null)
+	// Only update AccessoryID if provided (don’t overwrite with null)
 	if payload.AccessoryID != nil {
 		var accessory entity.Accessory
 		if *payload.AccessoryID > 0 {
@@ -230,7 +239,10 @@ func UpdateLeaderboardByUserID(c *gin.Context) {
 
 
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	var point entity.Leaderboard
@@ -260,58 +272,23 @@ func GetAllByPoint(c *gin.Context) {
 	c.JSON(http.StatusOK, points)
 }
 
-// func GetByUserID(c *gin.Context) {
-// 	userID := c.Param("id")
-// 	var point entity.Leaderboard
-// 	db := config.DB()
-
-// 	// ดึงข้อมูลเหมือนเดิม
-// 	if err := db.Preload("User").Preload("Accessory").Where("user_id = ?", userID).First(&point).Error; err != nil {
-// 		c.JSON(http.StatusNotFound, gin.H{"error": "Leaderboard not found for user"} )
-// 		return
-// 	}
-
-// 	// สร้าง UserResponse object
-// 	userRes := UserResponse{
-// 		ID:              point.User.ID,
-// 		UserName:        point.User.UserName,
-// 		AvatarURL:       point.User.AvatarURL,
-// 		IsEmailVerified: point.User.IsEmailVerified,
-// 	}
-
-// 	// ตรวจสอบเงื่อนไขเพื่อกำหนด AuthProvider
-// 	if point.User.Password == "" && point.User.IsEmailVerified {
-// 		userRes.AuthProvider = "google"
-// 	} else {
-// 		userRes.AuthProvider = "local"
-// 	}
-
-// 	// สร้าง Response สุดท้าย
-// 	response := UserLeaderboardResponse{
-// 		ID:          point.ID,
-// 		Point:       point.Point,
-// 		User:        userRes, // ใส่ UserResponse ที่สร้างไว้
-// 		Accessory:   point.Accessory,
-// 		AccessoryID: point.AccessoryID,
-// 	}
-
-// 	c.JSON(http.StatusOK, response )
-// }
-
 func GetByUserID(c *gin.Context) {
-	userID := c.Param("id")
+	uid, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var point entity.Leaderboard
 	db := config.DB()
 
 	// 1. พยายามค้นหา Leaderboard record
-	err := db.Preload("User").Preload("Accessory").Where("user_id = ?", userID).First(&point).Error
+	err := db.Preload("User").Preload("Accessory").Where("user_id = ?", uid).First(&point).Error
 	
 	if err != nil {
 		// 2. ถ้า Error คือ "ไม่พบข้อมูล" (ผู้ใช้ใหม่)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			var user entity.User
 			// 2.1 ค้นหาข้อมูลจากตาราง users แทน
-			if userErr := db.First(&user, userID).Error; userErr != nil {
+			if userErr := db.First(&user, uid).Error; userErr != nil {
 				c.JSON(http.StatusNotFound, gin.H{"error": "User not found"} )
 				return
 			}
@@ -452,4 +429,77 @@ func ResetAllPoints(c *gin.Context) {
 		"message":      "All user points have been reset to 0 successfully.",
 		"affected_rows": result.RowsAffected,
 	} )
+}
+
+func UpdateMyAccessory(c *gin.Context) {
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var p accessoryPayload
+	if err := c.ShouldBindJSON(&p); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
+		return
+	}
+	db := config.DB()
+
+	// ผู้ใช้ใหม่ยังไม่มีแถว: สร้างให้ (unique user_id กันซ้ำแม้กดพร้อมกัน)
+	db.Omit(clause.Associations).Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&entity.Leaderboard{UserID: userID})
+	var lb entity.Leaderboard
+	if err := db.Where("user_id = ?", userID).First(&lb).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "leaderboard not found"})
+		return
+	}
+
+	var value interface{} // nil = ถอดออก (NULL)
+	if p.AccessoryID != nil && *p.AccessoryID > 0 {
+		var acc entity.Accessory
+		if err := db.First(&acc, *p.AccessoryID).Error; err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid accessory_id"})
+			return
+		}
+		if int64(acc.RequiredPoints) > int64(lb.Point) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "not enough points", "required": acc.RequiredPoints, "current": lb.Point,
+			})
+			return
+		}
+		value = *p.AccessoryID
+	}
+
+	if err := db.Model(&entity.Leaderboard{}).Where("id = ?", lb.ID).
+		Update("accessory_id", value).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	db.Preload("User").Preload("Accessory").First(&lb, lb.ID)
+	c.JSON(http.StatusOK, gin.H{"message": "Accessory updated", "data": lb})
+}
+
+const defaultAccessoryID uint = 1
+// EnsureMine สร้างแถว leaderboard ให้ผู้ใช้ที่ login อยู่ (ไม่รับ body, เรียกซ้ำได้)
+func EnsureMine(c *gin.Context) {
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	db := config.DB()
+
+	lb := entity.Leaderboard{UserID: userID}
+	var n int64
+	db.Model(&entity.Accessory{}).Where("id = ?", defaultAccessoryID).Count(&n)
+	if n > 0 { // กัน FK พังถ้าไม่มี accessory id 1
+		id := defaultAccessoryID
+		lb.AccessoryID = &id
+	}
+
+	if err := db.Omit(clause.Associations).
+		Clauses(clause.OnConflict{DoNothing: true}).Create(&lb).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "ok"})
 }

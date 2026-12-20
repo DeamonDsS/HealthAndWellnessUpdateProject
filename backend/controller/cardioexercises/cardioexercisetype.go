@@ -14,16 +14,6 @@ type CardioExerciseType struct {
 	CalPerMin  float64
 }
 
-// func GetAllCardioTypes(c *gin.Context) {
-// 	var types []entity.CardioExerciseType
-// 	db := config.DB()
-// 	if err := db.Find(&types).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-// 	c.JSON(http.StatusOK, types)
-// }
-
 func GetAllCardioTypes(c *gin.Context) {
 	db := config.DB()
 	var types []entity.CardioExerciseType

@@ -9,7 +9,6 @@ import (
 	"github.com/healthy/entity"
 )
 
-
 func GetAllStrengthTypes(c *gin.Context) {
 	var types []entity.StrengthExerciseType
 	db := config.DB()

@@ -5,9 +5,11 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-
 	"time"
 
+	"github.com/healthy/utils/timeutil"
+	"github.com/healthy/utils/authctx"
+	"github.com/healthy/services/points"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -22,16 +24,13 @@ type QuizSessionPayload struct {
 	EndedAt        string `json:"ended_at,omitempty"`
 }
 
-// 1. อัปเดต Payload ให้รับ quiz_list_id
 type QuizSessionCreatePayload struct {
 	UserID     uint `json:"user_id" binding:"required"`
 	QuizListID uint `json:"quiz_list_id" binding:"required"`
 }
 
-type QuizSessionUpdatePayload struct {
-	Score         uint   `json:"score"`
-	CorrectCount  uint   `json:"correct_count"`
-	EndedAt       string `json:"ended_at"` // รับเป็น string ก่อน
+type QuizSessionStartPayload struct {
+	QuizListID uint `json:"quiz_list_id" binding:"required"`
 }
 
 // GetAll - ดึง QuizSession ทั้งหมด
@@ -48,7 +47,10 @@ func GetAll(c *gin.Context) {
 
 // Get - ดึง QuizSession ตาม ID
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var session entity.QuizSession
 	db := config.DB()
 
@@ -77,149 +79,118 @@ func GetSessionByUserId(c *gin.Context) {
     c.JSON(http.StatusOK, sessions) // return array
 }
 
-// Create - สร้าง QuizSession ใหม่
-// func Create(c *gin.Context) {
-// 	var payload QuizSessionPayload
-// 	if err := c.ShouldBindJSON(&payload); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	session := entity.QuizSession{
-// 		UserID:         payload.UserID,
-// 		Score:          payload.Score,
-// 		TotalQuestions: payload.TotalQuestions,
-// 		CorrectCount:   payload.CorrectCount,
-// 	}
-
-// 	db := config.DB()
-// 	if err := db.Create(&session).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-// 	c.JSON(http.StatusCreated, gin.H{"message": "QuizSession created", "data": session})
-// }
-
-// 2. อัปเดตฟังก์ชัน Create
 func Create(c *gin.Context) {
-	var payload QuizSessionCreatePayload // ใช้ Payload ใหม่
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var payload QuizSessionStartPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error( )})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// 3. ดึงข้อมูล QuizList เพื่อคำนวณ TotalQuestions
-	var quizList entity.QuizList
 	db := config.DB()
+	var finished int64
+	db.Model(&entity.QuizSession{}).
+		Where("user_id = ? AND quiz_list_id = ? AND ended_at IS NOT NULL", userID, payload.QuizListID).
+		Count(&finished)
+	if finished > 0 {
+		c.JSON(http.StatusConflict, gin.H{"error": "quiz already completed"})
+		return
+	}
+
+	var quizList entity.QuizList
 	if err := db.Preload("Quizs").First(&quizList, payload.QuizListID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "QuizList not found"} )
+		c.JSON(http.StatusNotFound, gin.H{"error": "QuizList not found"})
 		return
 	}
 
-	// 4. สร้าง session object พร้อมข้อมูลที่ครบถ้วน
 	session := entity.QuizSession{
-		UserID:         payload.UserID,
-		QuizListID:     payload.QuizListID, // <-- **สำคัญมาก**
-		TotalQuestions: uint(len(quizList.Quizs)), // คำนวณจำนวนคำถามทั้งหมด
-		// Score และ CorrectCount จะมี default เป็น 0 อยู่แล้ว
+		UserID:         userID,
+		QuizListID:     payload.QuizListID,
+		TotalQuestions: uint(len(quizList.Quizs)),
 	}
-
 	if err := db.Create(&session).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error( )})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	// Preload ข้อมูลกลับไปให้ Frontend
 	db.Preload("QuizList").First(&session, session.ID)
-
-	c.JSON(http.StatusCreated, gin.H{"message": "QuizSession created", "data": session} )
+	c.JSON(http.StatusCreated, gin.H{"message": "QuizSession created", "data": session})
 }
 
-// Update - อัปเดต QuizSession ตาม ID
-// func Update(c *gin.Context) {
-// 	id := c.Param("id")
-// 	var payload QuizSessionPayload
-
-// 	if err := c.ShouldBindJSON(&payload); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
-// 		return
-// 	}
-
-// 	var session entity.QuizSession
-// 	db := config.DB()
-// 	if err := db.First(&session, id).Error; err != nil {
-// 		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
-// 		return
-// 	}
-
-// 	session.UserID = payload.UserID
-// 	session.Score = payload.Score
-// 	session.TotalQuestions = payload.TotalQuestions
-// 	session.CorrectCount = payload.CorrectCount
-
-	
-// 	// And in your Update function, add:
-// 	if payload.EndedAt != "" {
-// 		if parsedTime, err := time.Parse(time.RFC3339, payload.EndedAt); err == nil {
-// 			session.EndedAt = &parsedTime
-// 		}
-// 	}
-
-// 	if err := db.Save(&session).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	c.JSON(http.StatusOK, gin.H{"message": "QuizSession updated", "data": session})
-// }
 
 func Update(c *gin.Context) {
-	id := c.Param("id")
-	var payload QuizSessionUpdatePayload // <-- ใช้ Update Payload ใหม่
-
-	// Bind JSON จาก body ของ request เข้ากับ payload struct
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload", "details": err.Error( )})
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-
-	var session entity.QuizSession
+	sessionID, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
-	// ค้นหา session ที่มีอยู่จาก ID
-	if err := db.First(&session, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"} )
+	var session entity.QuizSession
+	if err := db.First(&session, sessionID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+		return
+	}
+	if session.UserID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return
+	}
+	if session.EndedAt != nil { // เรียกซ้ำได้ ไม่เปลี่ยนผล
+		c.JSON(http.StatusOK, gin.H{"message": "QuizSession already finished", "data": session})
 		return
 	}
 
-	// --- 3. อัปเดตค่าจาก Payload ไปยัง session object ---
-	// นี่คือส่วนที่ขาดไปในโค้ดเดิมของคุณ
-	session.Score = payload.Score
-	session.CorrectCount = payload.CorrectCount
-
-	// แปลง string ของ EndedAt เป็น time.Time
-	if payload.EndedAt != "" {
-		if parsedTime, err := time.Parse(time.RFC3339, payload.EndedAt); err == nil {
-			session.EndedAt = &parsedTime
-		} else {
-			// จัดการ error กรณี format เวลาไม่ถูกต้อง (optional)
-			log.Printf("Warning: Could not parse EndedAt time: %v", err)
-		}
+	// ต้องตอบครบทุกข้อก่อนปิด (ข้อที่ข้าม/หมดเวลา client ส่ง selected_choice_id เป็น null)
+	var answered int64
+	if err := db.Model(&entity.QuizAttempt{}).
+		Where("session_id = ?", session.ID).Count(&answered).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to count attempts"})
+		return
 	}
-	// ----------------------------------------------------
-
-	// บันทึก session object ที่อัปเดตแล้วลงฐานข้อมูล
-	if err := db.Save(&session).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error( )})
+	if uint(answered) < session.TotalQuestions {
+		c.JSON(http.StatusConflict, gin.H{"error": "not all questions answered"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "QuizSession updated", "data": session} )
+	var diffs []string
+	if err := db.Table("quiz_attempts AS a").
+		Joins("JOIN quiz_questions q ON q.id = a.question_id").
+		Where("a.session_id = ? AND a.is_correct = ? AND a.deleted_at IS NULL", session.ID, true).
+		Pluck("q.difficulty", &diffs).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to compute score"})
+		return
+	}
+	var score uint
+	for _, d := range diffs {
+		score += points.QuizPoints(d)
+	}
+
+	now := time.Now()
+	if err := db.Model(&session).Updates(map[string]interface{}{
+		"score":         score,
+		"correct_count": len(diffs),
+		"ended_at":      now,
+	}).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	db.First(&session, session.ID)
+	c.JSON(http.StatusOK, gin.H{"message": "QuizSession finished", "data": session})
 }
 
 // Delete - ลบ QuizSession ตาม ID
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	var session entity.QuizSession
@@ -235,30 +206,6 @@ func Delete(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"message": "Deleted", "id": session.ID})
 }
-
-
-// func HasPlayedToday(c *gin.Context) {
-//     userIdStr := c.Param("userId")
-// 	userID, err := strconv.Atoi(userIdStr)
-// 	if err != nil || userID <= 0 {
-//     c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
-//     return
-// 	}
-
-//     db := config.DB()
-//     today := time.Now().Format("2006-01-02") // YYYY-MM-DD
-
-//     var count int64
-//     db.Model(&entity.QuizSession{}).
-//         Where("user_id = ? AND DATE(started_at) = ?", userID, today).
-//         Count(&count)
-
-//     if count > 0 {
-//         c.JSON(http.StatusOK, gin.H{"playedToday": true})
-//     } else {
-//         c.JSON(http.StatusOK, gin.H{"playedToday": false})
-//     }
-// }
 
 
 // HasPlayedToday checks if a user has played any quiz today
@@ -318,22 +265,16 @@ func extractAndValidateUserID(c *gin.Context) (int, error) {
 	return userID, nil
 }
 
-// checkUserPlayedToday queries the database to check if user played today
 func checkUserPlayedToday(db *gorm.DB, userID int) (bool, error) {
-	// Get today's date in the database's timezone (consider using UTC)
-	today := time.Now().UTC().Format("2006-01-02")
-	
-	var count int64
-	
-	// Use more robust query with explicit error handling
-	result := db.Model(&entity.QuizSession{}).
-		Where("user_id = ? AND DATE(started_at) = ?", userID, today).
-		Count(&count)
-	
-	if result.Error != nil {
-		return false, fmt.Errorf("database query failed: %v", result.Error)
-	}
+	start := timeutil.Today()
+	end := start.AddDate(0, 0, 1)
 
+	var count int64
+	if err := db.Model(&entity.QuizSession{}).
+		Where("user_id = ? AND started_at >= ? AND started_at < ?", userID, start, end).
+		Count(&count).Error; err != nil {
+		return false, fmt.Errorf("database query failed: %v", err)
+	}
 	return count > 0, nil
 }
 

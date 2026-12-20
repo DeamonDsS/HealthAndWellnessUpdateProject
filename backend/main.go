@@ -43,6 +43,7 @@ import (
 	"github.com/healthy/controller/waterintakes"
 	"github.com/healthy/controller/achievement"
 	"github.com/healthy/controller/userachievement"
+	"github.com/healthy/controller/rewards"
 	"github.com/healthy/middlewares"
 	"github.com/healthy/services"
 	"github.com/joho/godotenv"
@@ -348,6 +349,9 @@ func main() {
 		pointGroup.DELETE("/:id", point.Delete)
 	}
 
+	tipGroup := r.Group("/health-tips", middlewares.Authorizes())
+	tipGroup.POST("/:id/complete", rewards.CompleteTip)
+
 	dailylogGroup := r.Group("/dailylogs")
 	{
 		dailylogGroup.GET("/", dailylogs.GetAll)
@@ -375,6 +379,7 @@ func main() {
 	}
 
 	cardioexercisesGroup := r.Group("/cardio")
+	cardioexercisesGroup.Use(middlewares.Authorizes())
 	{
 		cardioexercisesGroup.GET("/", cardioexercises.GetAllCardio)
 		cardioexercisesGroup.POST("/", cardioexercises.CreateCardio)
@@ -383,6 +388,7 @@ func main() {
 	}
 
 	strengthexercisesGroup := r.Group("/strength")
+	strengthexercisesGroup.Use(middlewares.Authorizes())
 	{
 		strengthexercisesGroup.GET("/", strengthexercises.GetAllStrength)
 		strengthexercisesGroup.POST("/", strengthexercises.CreateStrength)
@@ -403,14 +409,18 @@ func main() {
 	{
 		leaderboardGroup.GET("/", leaderboard.GetAll)
 		leaderboardGroup.GET("/:id", leaderboard.Get)
-		leaderboardGroup.PUT("/:id", leaderboard.Update)
-		leaderboardGroup.POST("/", leaderboard.Create)
-		leaderboardGroup.DELETE("/:id", leaderboard.Delete)
 		leaderboardGroup.GET("/rank", leaderboard.GetRankedPoints)
 		leaderboardGroup.GET("/user/:id", leaderboard.GetByUserID)
-		leaderboardGroup.PUT("/user/:id", leaderboard.UpdateLeaderboardByUserID)
 		leaderboardGroup.GET("/point", leaderboard.GetAllByPoint)
-		leaderboardGroup.PUT("/reset",leaderboard.ResetAllPoints)
+		leaderboardGroup.POST("/me", middlewares.Authorizes(), leaderboard.EnsureMine)
+		leaderboardGroup.PUT("/me/accessory", middlewares.Authorizes(), leaderboard.UpdateMyAccessory)
+
+		lbAdmin := leaderboardGroup.Group("", middlewares.Authorizes(), middlewares.AuthorizesAdmin())
+		lbAdmin.POST("/", leaderboard.Create)
+		lbAdmin.PUT("/user/:id", leaderboard.UpdateLeaderboardByUserID)
+		lbAdmin.PUT("/reset", leaderboard.ResetAllPoints)
+		lbAdmin.PUT("/:id", leaderboard.Update)
+		lbAdmin.DELETE("/:id", leaderboard.Delete)
 	}
 
 	questGroup := r.Group("/quest")
@@ -418,53 +428,60 @@ func main() {
 	{
 		questGroup.GET("/", quest.GetAll)
 		questGroup.GET("/:id", quest.Get)
-		questGroup.POST("/", quest.Create)
-		questGroup.PUT("/:id", quest.Update)
-		questGroup.DELETE("/:id", quest.Delete)
+		questGroup.POST("/:id/complete", rewards.CompleteQuest)
+
+		questAdmin := questGroup.Group("", middlewares.AuthorizesAdmin())
+		questAdmin.POST("/", quest.Create)
+		questAdmin.PUT("/:id", quest.Update)
+		questAdmin.DELETE("/:id", quest.Delete)
 	}
 
 	quizGroup := r.Group("/quiz")
 	quizGroup.Use(middlewares.Authorizes())
 	{
-		// --- QuizList Endpoints (New) ---
-		quizGroup.POST("/list", quizlists.CreateQuizList)
 		quizGroup.GET("/list", quizlists.GetAllQuizLists)
 		quizGroup.GET("/list/:id", quizlists.GetQuizListByID)
-		quizGroup.DELETE("/list/:id", quizlists.DeleteQuizList)
 
 		quizGroup.GET("/question", quizquestions.GetAll)
 		quizGroup.GET("/question/:id", quizquestions.Get)
-		quizGroup.POST("/question", quizquestions.Create)
-		quizGroup.PUT("/question/:id", quizquestions.Update)
-		quizGroup.DELETE("/question/:id", quizquestions.Delete)
-
-		quizGroup.POST("/question/plus", quizquestions.CreateWithEndpoint)
 
 		quizGroup.GET("/choice", quizchoices.GetAll)
 		quizGroup.GET("/choice/:id", quizchoices.Get)
-		quizGroup.POST("/choice", quizchoices.Create)
-		quizGroup.PUT("/choice/:id", quizchoices.Update)
-		quizGroup.DELETE("/choice/:id", quizchoices.Delete)
 
-		quizGroup.GET("/attempt", quizattempts.GetAll)
 		quizGroup.GET("/attempt/:id", quizattempts.Get)
 		quizGroup.POST("/attempt", quizattempts.Create)
-		quizGroup.PUT("/attempt/:id", quizattempts.Update)
-		quizGroup.DELETE("/attempt/:id", quizattempts.Delete)
 
-		quizGroup.GET("/session", quizsessions.GetAll)
 		quizGroup.GET("/session/:id", quizsessions.Get)
 		quizGroup.POST("/session", quizsessions.Create)
 		quizGroup.PUT("/session/:id", quizsessions.Update)
-		quizGroup.DELETE("/session/:id", quizsessions.Delete)
 		quizGroup.GET("/session/today/:userId", quizsessions.HasPlayedToday)
 		quizGroup.GET("/session/user/:id", quizsessions.GetSessionByUserId)
 		quizGroup.GET("/session/check/:userId/:quizListId", quizsessions.HasUserAttemptedQuizList)
 		quizGroup.GET("/session/all", quizsessions.GetAllForAdmin)
 		quizGroup.GET("/session/by-list/:quizListId", quizsessions.GetSessionsByQuizListID)
 
-		// quizGroup.GET("/session/check/:userId/:quizListId", quizsession.HasUserAttemptedQuiz)
+	}
 
+	quizAdmin := quizGroup.Group("", middlewares.AuthorizesAdmin()) // quizGroup มี Authorizes อยู่แล้ว
+	{
+		quizAdmin.POST("/list", quizlists.CreateQuizList)
+		quizAdmin.DELETE("/list/:id", quizlists.DeleteQuizList)
+
+		quizAdmin.POST("/question", quizquestions.Create)
+		quizAdmin.PUT("/question/:id", quizquestions.Update)
+		quizAdmin.DELETE("/question/:id", quizquestions.Delete)
+		quizAdmin.POST("/question/plus", quizquestions.CreateWithEndpoint)
+
+		quizAdmin.POST("/choice", quizchoices.Create)
+		quizAdmin.PUT("/choice/:id", quizchoices.Update)
+		quizAdmin.DELETE("/choice/:id", quizchoices.Delete)
+
+		quizAdmin.GET("/attempt", quizattempts.GetAll)
+		quizAdmin.PUT("/attempt/:id", quizattempts.Update)
+		quizAdmin.DELETE("/attempt/:id", quizattempts.Delete)
+
+		quizAdmin.GET("/session", quizsessions.GetAll)
+		quizAdmin.DELETE("/session/:id", quizsessions.Delete)
 	}
 
 	trainingRequestGroup := r.Group("/training-requests")

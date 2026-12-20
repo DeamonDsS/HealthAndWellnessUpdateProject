@@ -104,6 +104,13 @@ async function ResetLeaderboardPoint() {
   }
 }
 
+async function UpdateMyAccessory(accessoryId: number | null) {
+  return await axios
+    .put(`${apiUrl}/leaderboard/me/accessory`, { accessory_id: accessoryId }, requestOptions)
+    .then((res) => res)
+    .catch((e) => e.response);
+}
+
 export {
   CreateLeaderboard,
   UpdateLeaderboardById,
@@ -114,5 +121,6 @@ export {
   GetLeaderboardByUserId,
   GetAllLeaderboardByPoint,
   UpdateLeaderboardByUserId,
-  ResetLeaderboardPoint
+  ResetLeaderboardPoint,
+  UpdateMyAccessory,
 }

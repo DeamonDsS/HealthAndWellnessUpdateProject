@@ -16,7 +16,6 @@ type QuizSession struct {
 	StartedAt     *gorm.DeletedAt `json:"started_at" gorm:"autoCreateTime"`
 	EndedAt       *time.Time `json:"ended_at"`    // Should be *time.Time, not *gorm.DeletedAt
 
-    // --- Fields ที่เพิ่มเข้ามา ---
 	QuizListID     uint          `json:"quiz_list_id"`                 // Foreign Key ไปยัง QuizList
 	QuizList       QuizList      `json:"quiz_list" gorm:"foreignKey:QuizListID"` // Relation object (omitempty to hide if not preloaded)
 }
