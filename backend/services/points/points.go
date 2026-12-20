@@ -8,10 +8,20 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// แหล่งที่มาของแต้ม (แก้ค่าได้ที่เดียว)
+// แหล่งที่มาของแต้ม
 const (
 	SourceWaterGoal = "water_goal"
 	WaterGoalPoints = 50
+)
+
+const (
+	SourceExerciseGoal = "exercise_goal"
+	ExerciseGoalPoints = 50
+)
+
+const (
+	SourceHealthTip = "health_tip"
+	SourceQuest     = "quest"
 )
 
 // AwardPoints ให้แต้มแบบ idempotent ต้องเรียกภายใน transaction เดียวกับเหตุการณ์ที่ให้แต้ม
@@ -46,4 +56,17 @@ func AwardPoints(tx *gorm.DB, userID, amount uint, source, ref string) (bool, er
 		return false, err
 	}
 	return true, nil
+}
+
+const SourceQuiz = "quiz"
+// แต้มต่อข้อที่ตอบถูก ตามความยาก (ที่เดียวที่กำหนด ทั้ง attempt และ session ใช้ร่วมกัน)
+func QuizPoints(difficulty string) uint {
+	switch difficulty {
+	case "hard":
+		return 30
+	case "medium":
+		return 20
+	default:
+		return 10
+	}
 }

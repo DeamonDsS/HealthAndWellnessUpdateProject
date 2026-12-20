@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { CreateHealthStats } from "../../interface/healthstats";
 import { CreateHealthstats } from "../../services/healthstats";
-import { CreateLeaderboard } from "../../services/leaderboard";
-import { CreateLeaderboard as LeaderboardPayload } from "../../interface/leaderboard";
+import { EnsureMyLeaderboard } from "../../services/points";
 import { useUserID } from "../pub/decodetoken";
 import { format } from "date-fns";
 import {
@@ -37,12 +36,6 @@ const FirstStat: React.FC<FirstStatProps> = ({ onSuccess }) => {
   const [chronicDiseases, setChronicDiseases] = useState<ChronicDiseasePayload[]>([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>([]);
-
-  const [pointData, setPointData] = useState<LeaderboardPayload>({
-    point: 0,
-    user_id: 0,
-    accessory_id: 1,
-  });
 
   const [formData, setFormData] = useState<CreateHealthStats>({
     age: undefined,
@@ -86,8 +79,7 @@ const FirstStat: React.FC<FirstStatProps> = ({ onSuccess }) => {
       const numericId = parseInt(userId);
       if (!isNaN(numericId)) {
         setFormData(prev => ({ ...prev, user_id: numericId }));
-        setPointData(prev => ({ ...prev, user_id: numericId }));
-       
+        
       } else {
         console.warn("⚠️ user_id is not a valid number");
       }
@@ -199,9 +191,10 @@ const FirstStat: React.FC<FirstStatProps> = ({ onSuccess }) => {
       } as any;
      
       const res = await CreateHealthstats(submissionPayload);
-      await CreateLeaderboard(pointData);
 
       if (res.status === 200 || res.status === 201) {
+        const lb = await EnsureMyLeaderboard();
+        if (lb?.status !== 200) console.warn("ensure leaderboard failed", lb?.data);
         setMessage("บันทึกข้อมูลสุขภาพสำเร็จ ✅");
         if (onSuccess) onSuccess();
       } else {

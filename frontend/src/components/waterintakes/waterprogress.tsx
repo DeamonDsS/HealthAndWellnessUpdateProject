@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { GetWaterintakesByDailyLogID } from "../../services/waterintakes";
 import { GetTodayDailyLogByUserId } from "../../services/dailylogs";
 import { StoreWaterData } from "../../interface/waterintakes";
-import { UpdateLeaderboardByUserId } from "../../services/leaderboard";
 import { useUserID } from "../../components/pub/decodetoken";
 import Water from "../../pages/dailyTask/water";
 import {
@@ -21,7 +20,6 @@ const Waterprogress = () => {
   const [waterData, setWaterdata] = useState<StoreWaterData[]>([]);
 
   const [showPopup, setShowPopup] = useState(false);
-  const [rewarded, setRewarded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const { dailyGoal, isLoading: isGoalLoading } = useWaterGoal();
   const navigate = useNavigate();
@@ -36,22 +34,6 @@ const Waterprogress = () => {
     navigate("/waterintake-chart");
   };
 
-  const getTodayRewardKey = () => {
-    const today = new Date().toDateString();
-    return `water_reward_${numericUserId}_${today}`;
-  };
-
-  // Check if user has already been rewarded today
-  const hasBeenRewardedToday = () => {
-    const rewardKey = getTodayRewardKey();
-    return localStorage.getItem(rewardKey) === "true";
-  };
-
-  // Mark user as rewarded for today
-  const markAsRewardedToday = () => {
-    const rewardKey = getTodayRewardKey();
-    localStorage.setItem(rewardKey, "true");
-  };
 
   // Extract fetchData function so it can be reused for real-time updates
   const fetchData = async () => {
@@ -73,7 +55,6 @@ const Waterprogress = () => {
           0
         );
         setIntake(total);
-        setRewarded(hasBeenRewardedToday());
       }
     } catch (error) {
       console.error("Failed to fetch water intake data:", error);
@@ -106,27 +87,6 @@ const Waterprogress = () => {
       }
     };
   }, [showPopup, numericUserId]);
-
-  // 🎯 Reward user when they reach goal
-  useEffect(() => {
-    const updateLeaderboardPoints = async () => {
-      try {
-        await UpdateLeaderboardByUserId(numericUserId, {
-          point: 50, // just the increment
-        });
-
-        // console.log("Leaderboard updated from Water: +50 points");
-        setRewarded(true);
-        markAsRewardedToday(); // Mark as rewarded in localStorage
-      } catch (error) {
-        console.error("Failed to update leaderboard:", error);
-      }
-    };
-
-    if (isGoalReached && !rewarded) {
-      updateLeaderboardPoints();
-    }
-  }, [isGoalReached, rewarded, numericUserId]);
 
   // Function to handle popup close and refresh data
   const handlePopupClose = async () => {

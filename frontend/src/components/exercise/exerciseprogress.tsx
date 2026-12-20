@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { GetTodayDailyLogByUserId } from "../../services/dailylogs";
 import { GetCardioExercisesByDailyLogID } from "../../services/cardioexercises";
 import { GetStrengthExercisesByDailyLogID } from "../../services/strengthexercises";
-import { UpdateLeaderboardByUserId } from "../../services/leaderboard";
 import { useUserID } from "../../components/pub/decodetoken";
 import Exercise from "../../pages/dailyTask/exercise";
 import { Activity, Target, Zap, Heart, Dumbbell } from "lucide-react";
@@ -57,31 +56,12 @@ const Exerciseprogress = () => {
   const [exerciseMinutes, setExerciseMinutes] = useState(0);
   const [exerciseData, setExerciseData] = useState<ExerciseData>({ cardio: [], strength: [] });
   const dailyGoal = 30; // daily goal in minutes (30 min recommended)
-  const [rewarded, setRewarded] = useState(false); // <-- prevent multiple updates in one day
   
   const percentage = Math.min((exerciseMinutes / dailyGoal) * 100, 100);
   const isGoalReached = exerciseMinutes >= dailyGoal;
 
   const userId = useUserID() ?? "0";
   const numericUserId = parseInt(userId);
-
-  // Generate a unique key for today's reward status
-  const getTodayRewardKey = () => {
-    const today = new Date().toDateString();
-    return `exercise_reward_${numericUserId}_${today}`;
-  };
-
-  // Check if user has already been rewarded today
-  const hasBeenRewardedToday = () => {
-    const rewardKey = getTodayRewardKey();
-    return localStorage.getItem(rewardKey) === 'true';
-  };
-
-  // Mark user as rewarded for today
-  const markAsRewardedToday = () => {
-    const rewardKey = getTodayRewardKey();
-    localStorage.setItem(rewardKey, 'true');
-  };
 
   useEffect(() => {
     const fetchExerciseData = async () => {
@@ -112,8 +92,6 @@ const Exerciseprogress = () => {
 
           setExerciseMinutes(Math.round(cardioMinutes + strengthMinutes));
           
-          // Check if already rewarded today
-          setRewarded(hasBeenRewardedToday());
         }
       } catch (error) {
         console.error("Failed to fetch exercise data:", error);
@@ -124,27 +102,6 @@ const Exerciseprogress = () => {
       fetchExerciseData();
     }
   }, [numericUserId]);
-
-   // 🎯 Reward user when they reach goal
-  useEffect(() => {
-    const updateLeaderboardPoints = async () => {
-      try {
-        await UpdateLeaderboardByUserId(numericUserId, {
-          point: 50, // just the increment
-        });
-
-        console.log("Leaderboard updated from Exercise: +50 points");
-        setRewarded(true);
-        markAsRewardedToday(); // Mark as rewarded in localStorage
-      } catch (error) {
-        console.error("Failed to update leaderboard:", error);
-      }
-    };
-
-    if (isGoalReached && !rewarded) {
-      updateLeaderboardPoints();
-    }
-  }, [isGoalReached, rewarded, numericUserId]);
 
   // Prevent body scroll when popup is open
   useEffect(() => {

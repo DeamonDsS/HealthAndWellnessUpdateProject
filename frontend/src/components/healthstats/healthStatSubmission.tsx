@@ -3,8 +3,7 @@ import { ArrowLeft, User, Scale, Ruler, Calendar, Target, Save, Heart, Activity,
 import { CreateHealthStats } from "../../interface/healthstats";
 import { CreateHealthstats as CreateHealthstatsService } from '../../services/healthstats';
 import { CreateHealthstatsLog } from '../../services/healthstatslog';
-import { CreateLeaderboard } from "../../services/leaderboard";
-import { CreateLeaderboard as LeaderboardPayload } from "../../interface/leaderboard";
+import { EnsureMyLeaderboard } from "../../services/points";
 import { useUserID } from "../pub/decodetoken";
 import { GetAllChronicDiseases } from "../../services/chronicdiseases";
 import { format } from "date-fns";
@@ -32,12 +31,6 @@ const HealthStatSubmission: React.FC<HealthSubmissionProps> = ({ onBack, onSucce
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const totalSteps = 4;
-
-  const [pointData, setPointData] = useState<LeaderboardPayload>({
-    point: 0,
-    user_id: 0,
-    accessory_id: 1,
-  });
 
   const [formData, setFormData] = useState<Partial<CreateHealthStats>>({
     age: undefined,
@@ -164,7 +157,6 @@ const HealthStatSubmission: React.FC<HealthSubmissionProps> = ({ onBack, onSucce
       const numericId = parseInt(userId);
       if (!isNaN(numericId)) {
         setFormData(prev => ({ ...prev, user_id: numericId }));
-        setPointData(prev => ({ ...prev, user_id: numericId }));
       }
     }
   }, [userId]);
@@ -238,7 +230,8 @@ const HealthStatSubmission: React.FC<HealthSubmissionProps> = ({ onBack, onSucce
         };
   
         await CreateHealthstatsLog(logPayload);
-        await CreateLeaderboard(pointData);
+        const lb = await EnsureMyLeaderboard();
+        if (lb?.status !== 200) console.warn("ensure leaderboard failed", lb?.data);
         await checkAndCreateDailyLog(numericUserId);
         
         setMessage("บันทึกข้อมูลสุขภาพสำเร็จ ✅");

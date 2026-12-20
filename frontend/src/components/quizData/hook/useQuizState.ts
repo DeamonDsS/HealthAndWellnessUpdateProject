@@ -11,12 +11,9 @@ import {
   GetSessionByUserId, // <-- 2. Import ฟังก์ชันใหม่
 } from "../../../services/quiz/quiz-session";
 import { CreateAttempt } from "../../../services/quiz/quiz-attempt";
-import { UpdateLeaderboardByUserId } from "../../../services/leaderboard";
 import { useUserID } from "../../pub/decodetoken";
 
-// (ฟังก์ชัน shuffleArray และ getPointsForDifficulty คงเดิม)
 const shuffleArray = <T,>(array: T[]): T[] => {
-  /* ... no changes ... */
   const shuffled = [...array];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -25,7 +22,6 @@ const shuffleArray = <T,>(array: T[]): T[] => {
   return shuffled;
 };
 const getPointsForDifficulty = (difficulty: string) => {
-  /* ... no changes ... */
   switch (difficulty) {
     case "easy": return 10;
     case "medium": return 20;
@@ -58,7 +54,7 @@ export const useQuizState = () => {
     isQuizComplete: false,
   });
 
-  // 🚀 เริ่ม quiz ใหม่ (ปรับปรุงใหม่ทั้งหมด)
+  // เริ่ม quiz ใหม่
   const startNewQuiz = useCallback(async (quizList: QuizListItem) => { // <-- 3. รับ QuizListItem ทั้งชุด
     if (!UserID) {
       setError("User not logged in.");
@@ -125,68 +121,124 @@ export const useQuizState = () => {
     }));
   }, []);
 
-  // 📌 ส่งคำตอบ (ปรับปรุงเล็กน้อย)
+  // ส่งคำตอบ 
+  // const submitAnswer = useCallback(async () => {
+  //   if (!quizState.selectedChoiceId || !quizState.currentSession || !UserID) return;
+
+  //   const currentQuestion = quizState.questions[quizState.currentQuestionIndex];
+  //   const selectedChoice = currentQuestion.choices.find(
+  //     (c) => c.ID === quizState.selectedChoiceId
+  //   );
+  //   const isCorrect = selectedChoice?.is_correct || false;
+  //   const pointsEarned = isCorrect ? getPointsForDifficulty(currentQuestion.difficulty) : 0;
+
+  //   const sessionId = quizState.currentSession.ID;
+  //   if (sessionId === undefined) {
+  //     console.error("No active session ID to create attempt");
+  //     return;
+  //   }
+
+  //   const newAttempt = {
+  //     session_id: sessionId,
+  //     user_id: UserID,
+  //     question_id: currentQuestion.id,
+  //     selected_choice_id: quizState.selectedChoiceId,
+  //     is_correct: isCorrect,
+  //   };
+
+  //   // อัปเดตคะแนนใน local state ก่อน
+  //   const updatedSessionData = {
+  //     score: quizState.currentSession.score + pointsEarned,
+  //     correct_count: quizState.currentSession.correct_count + (isCorrect ? 1 : 0),
+  //   };
+
+  //   try {
+  //     await CreateAttempt(newAttempt);
+
+  //     // ไม่จำเป็นต้อง await การอัปเดต session ที่นี่ เพราะจะอัปเดตตอนท้าย
+  //     // แต่ถ้าต้องการอัปเดตทุกครั้งก็ทำได้
+      
+  //     if (isCorrect && pointsEarned > 0) {
+  //       await UpdateLeaderboardByUserId(UserID, { point: pointsEarned });
+  //     }
+
+  //     setQuizState((prev) => {
+  //       // สร้าง session object ใหม่ที่อัปเดตแล้ว
+  //       const updatedSession = {
+  //         ...prev.currentSession!,
+  //         score: prev.currentSession!.score + pointsEarned,
+  //         correct_count: prev.currentSession!.correct_count + (isCorrect ? 1 : 0),
+  //       };
+
+  //       return {
+  //         ...prev,
+  //         currentSession: updatedSession,
+  //         attempts: [...prev.attempts, { ...newAttempt, id: Date.now() }],
+  //         showFeedback: true,
+  //       };
+  //     });
+  //   } catch (err) {
+  //     console.error("Failed to submit answer", err);
+  //   }
+  // }, [quizState, UserID]);
+
   const submitAnswer = useCallback(async () => {
     if (!quizState.selectedChoiceId || !quizState.currentSession || !UserID) return;
 
     const currentQuestion = quizState.questions[quizState.currentQuestionIndex];
-    const selectedChoice = currentQuestion.choices.find(
-      (c) => c.ID === quizState.selectedChoiceId
-    );
-    const isCorrect = selectedChoice?.is_correct || false;
-    const pointsEarned = isCorrect ? getPointsForDifficulty(currentQuestion.difficulty) : 0;
-
+    const questionId: number =
+      (currentQuestion as any).ID ?? (currentQuestion as any).id;
     const sessionId = quizState.currentSession.ID;
     if (sessionId === undefined) {
       console.error("No active session ID to create attempt");
       return;
     }
 
-    const newAttempt = {
-      session_id: sessionId,
-      user_id: UserID,
-      question_id: currentQuestion.id,
-      selected_choice_id: quizState.selectedChoiceId,
-      is_correct: isCorrect,
-    };
-
-    // อัปเดตคะแนนใน local state ก่อน
-    const updatedSessionData = {
-      score: quizState.currentSession.score + pointsEarned,
-      correct_count: quizState.currentSession.correct_count + (isCorrect ? 1 : 0),
-    };
-
     try {
-      await CreateAttempt(newAttempt);
+    // ส่งแค่ 3 ค่า server ตัดสินถูกผิดและให้แต้มเอง
+      const res = await CreateAttempt({
+        session_id: sessionId,
+        question_id: questionId,
+        selected_choice_id: quizState.selectedChoiceId,
+      } as any);
 
-      // ไม่จำเป็นต้อง await การอัปเดต session ที่นี่ เพราะจะอัปเดตตอนท้าย
-      // แต่ถ้าต้องการอัปเดตทุกครั้งก็ทำได้
-      
-      if (isCorrect && pointsEarned > 0) {
-        await UpdateLeaderboardByUserId(UserID, { point: pointsEarned });
+      // service ใช้ .catch(e => e.response) จึงไม่ throw ต้องเช็ก status เอง
+      if (res?.status !== 201) {
+        setError(res?.data?.error || "Failed to submit answer");
+        return;
       }
 
-      setQuizState((prev) => {
-        // สร้าง session object ใหม่ที่อัปเดตแล้ว
-        const updatedSession = {
-          ...prev.currentSession!,
-          score: prev.currentSession!.score + pointsEarned,
-          correct_count: prev.currentSession!.correct_count + (isCorrect ? 1 : 0),
-        };
+      // response: { data, is_correct, points_awarded } อยู่ชั้นนอก
+      const isCorrect: boolean = !!res.data.is_correct;
+      const pointsAwarded: number = res.data.points_awarded ?? 0;
 
-        return {
-          ...prev,
-          currentSession: updatedSession,
-          attempts: [...prev.attempts, { ...newAttempt, id: Date.now() }],
-          showFeedback: true,
-        };
-      });
+      setQuizState((prev) => ({
+        ...prev,
+        currentSession: {
+          ...prev.currentSession!,
+          score: prev.currentSession!.score + pointsAwarded,
+          correct_count: prev.currentSession!.correct_count + (isCorrect ? 1 : 0),
+        },
+        attempts: [
+          ...prev.attempts,
+          {
+            session_id: sessionId,
+            user_id: UserID,
+            question_id:  questionId,
+            selected_choice_id: prev.selectedChoiceId!,
+            is_correct: isCorrect,
+            id: Date.now(),
+          },
+        ],
+        showFeedback: true,
+      }));
     } catch (err) {
       console.error("Failed to submit answer", err);
+      setError("Failed to submit answer");
     }
   }, [quizState, UserID]);
 
-  // ➡️ ข้ามไปคำถามถัดไป (ปรับปรุงเล็กน้อย)
+  // ข้ามไปคำถามถัดไป
   const nextQuestion = useCallback(async () => {
     if (!quizState.currentSession || quizState.currentSession.ID === undefined) {
       console.error("No active session for next question");
@@ -196,27 +248,24 @@ export const useQuizState = () => {
     const isLastQuestion = quizState.currentQuestionIndex >= quizState.questions.length - 1;
 
     if (isLastQuestion) {
-      // สร้าง final payload สำหรับอัปเดตครั้งสุดท้าย
-      const finalUpdatePayload = {
-        score: quizState.currentSession.score,
-        correct_count: quizState.currentSession.correct_count,
-        ended_at: new Date().toISOString(),
-      };
-
       try {
-        // อัปเดต session ครั้งสุดท้ายพร้อม ended_at
-        await UpdateSessionById(quizState.currentSession.ID, finalUpdatePayload);
-        console.log("Session ended and updated successfully");
+      // server คำนวณคะแนนและปิด session เอง ไม่ต้องส่ง body
+        const res = await UpdateSessionById(quizState.currentSession.ID, {} as any);
+        if (res?.status !== 200) {
+          setError(res?.data?.error || "Failed to finish quiz");
+          return;
+        }
+        const serverSession: QuizSession | undefined = res.data?.data;
+        setQuizState((prev) => ({
+          ...prev,
+          currentSession: serverSession?.ID ? serverSession : prev.currentSession,
+          isQuizComplete: true,
+          showFeedback: false,
+        }));
       } catch (err) {
-        console.error("Failed to update session end time:", err);
+          console.error("Failed to finish session", err);
+          setError("Failed to finish quiz");
       }
-
-      setQuizState((prev) => ({
-        ...prev,
-        currentSession: { ...prev.currentSession!, ended_at: finalUpdatePayload.ended_at },
-        isQuizComplete: true,
-        showFeedback: false,
-      }));
     } else {
       setQuizState((prev) => ({
         ...prev,
@@ -226,26 +275,6 @@ export const useQuizState = () => {
       }));
     }
   }, [quizState]);
-
-   // --- เพิ่ม useEffect นี้เข้าไป (ถ้ายังไม่มี) ---
-  useEffect(() => {
-    // ไม่ต้องทำอะไรถ้าไม่มี UserID
-    if (!UserID) return;
-
-    const fetchUserSessions = async () => {
-      try {
-        const res = await GetSessionByUserId(UserID);
-        // ตรวจสอบให้แน่ใจว่าเป็น Array เสมอ
-        const userSessions: QuizSession[] = Array.isArray(res.data) ? res.data : [];
-        setAllSessions(userSessions);
-      } catch (err) {
-        console.error("Failed to load user sessions", err);
-        setAllSessions([]); // ถ้า error ให้เป็น array ว่าง
-      }
-    };
-
-    fetchUserSessions();
-  }, [UserID]); // ให้ effect นี้ทำงานเมื่อ UserID เปลี่ยนแปลง
 
   // 1. สร้างฟังก์ชันสำหรับดึงข้อมูล session
   const fetchUserSessions = useCallback(async () => {

@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Heart, Award, Flame, CheckCircle, RefreshCw, Star } from 'lucide-react';
 import { GetHealthTips } from '../../services/healthstats';
-import { UpdateLeaderboardByUserId } from '../../services/leaderboard';
+import { CompleteHealthTip } from '../../services/points';
 import { useUserID } from '../pub/decodetoken';
 
-// ... (HealthTip and DailyTipsStatus interfaces remain the same)
 interface HealthTip {
   id: number;
   title: string;
@@ -18,7 +17,6 @@ interface DailyTipsStatus {
   completedTipIds: number[];
 }
 
-// --- NEW: Interface for storing streak data ---
 interface StreakData {
   streakCount: number;
   lastCompletedDate: string; // Stored as "YYYY-MM-DD"
@@ -29,17 +27,14 @@ const HealthTipCard: React.FC = () => {
   const [currentTip, setCurrentTip] = useState<HealthTip | null>(null);
   const [completedTips, setCompletedTips] = useState<number[]>([]);
   const [streak, setStreak] = useState(0); // This will now be loaded from storage
-  // const [totalPoints, setTotalPoints] = useState(245);
   const [isAnimating, setIsAnimating] = useState(false);
   const userId = useUserID() ?? "0";
   const numericUserId = parseInt(userId);
 
-  // --- NEW: Separate storage key for streak data ---
   const TIPS_STORAGE_KEY = `healthTipsStatus_${userId}`;
   const STREAK_STORAGE_KEY = `healthStreak_${userId}`;
 
   useEffect(() => {
-    // --- NEW: Function to load and validate the streak ---
     const loadAndValidateStreak = () => {
       const streakDataJSON = localStorage.getItem(STREAK_STORAGE_KEY);
       const today = new Date();
@@ -155,13 +150,12 @@ const HealthTipCard: React.FC = () => {
     }
 
     try {
-      await UpdateLeaderboardByUserId(numericUserId, {
-        point: currentTip.points,
-      });
+      const res = await CompleteHealthTip(currentTip.id);
+      if (res?.status !== 200) {
+        console.error("Failed to complete tip:", res?.data?.error);
+        return; // ไม่ทำเครื่องหมายว่าเสร็จ ผู้ใช้กดซ้ำได้
+      }
 
-      // --- Call the streak update logic ---
-      // This should only be called the *first time* a tip is completed each day.
-      // Since `completedTips` is empty on a new day, this condition works perfectly.
       if (completedTips.length === 0) {
         updateStreak();
       }

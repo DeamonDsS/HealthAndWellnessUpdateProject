@@ -2,13 +2,40 @@ package quizattempts
 
 import (
 	"net/http"
-
+	"errors"
+	"fmt"
+	"gorm.io/gorm"
+	"github.com/healthy/utils/authctx"
+	"github.com/healthy/services/points"
+	"gorm.io/gorm/clause"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
 )
 
+// type QuizAttemptPayload struct {
+// 	SessionID        uint  `json:"session_id"`
+// 	UserID           uint  `json:"user_id"`
+// 	QuestionID       uint  `json:"question_id"`
+// 	SelectedChoiceID *uint `json:"selected_choice_id"`
+// 	IsCorrect        bool  `json:"is_correct"`
+// }
+
 type QuizAttemptPayload struct {
+	SessionID        uint  `json:"session_id" binding:"required"`
+	QuestionID       uint  `json:"question_id" binding:"required"`
+	SelectedChoiceID *uint `json:"selected_choice_id"`
+}
+
+var (
+	errForbidden       = errors.New("forbidden")
+	errSessionEnded    = errors.New("session already finished")
+	errBadQuestion     = errors.New("question does not belong to this session")
+	errBadChoice       = errors.New("choice does not belong to this question")
+	errAlreadyAnswered = errors.New("question already answered in this session")
+)
+
+type AdminQuizAttemptPayload struct {
 	SessionID        uint  `json:"session_id"`
 	UserID           uint  `json:"user_id"`
 	QuestionID       uint  `json:"question_id"`
@@ -30,7 +57,10 @@ func GetAll(c *gin.Context) {
 
 // Get - ดึง QuizAttempt ตาม ID
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var attempt entity.QuizAttempt
 	db := config.DB()
 
@@ -43,32 +73,108 @@ func Get(c *gin.Context) {
 
 // Create - สร้าง QuizAttempt ใหม่
 func Create(c *gin.Context) {
-	var payload QuizAttemptPayload
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var p QuizAttemptPayload
+	if err := c.ShouldBindJSON(&p); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	attempt := entity.QuizAttempt{
-		SessionID:        payload.SessionID,
-		UserID:           payload.UserID,
-		QuestionID:       payload.QuestionID,
-		SelectedChoiceID: payload.SelectedChoiceID,
-		IsCorrect:        payload.IsCorrect,
-	}
+	var (
+		attempt   entity.QuizAttempt
+		isCorrect bool
+		awarded   uint
+	)
+	err := config.DB().Transaction(func(tx *gorm.DB) error {
+		// ล็อกแถว session: ตอบพร้อมกันหลาย request จะเข้าคิวทีละคน
+		var session entity.QuizSession
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, p.SessionID).Error; err != nil {
+			return err
+		}
+		if session.UserID != userID {
+			return errForbidden
+		}
+		if session.EndedAt != nil {
+			return errSessionEnded
+		}
 
-	db := config.DB()
-	if err := db.Create(&attempt).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+		var question entity.QuizQuestion
+		err := tx.Where("id = ? AND quiz_list_id = (SELECT quiz_list_id FROM quiz_sessions WHERE id = ?)",
+			p.QuestionID, p.SessionID).First(&question).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errBadQuestion
+		} else if err != nil {
+			return err
+		}
+
+		var dup int64
+		tx.Model(&entity.QuizAttempt{}).
+			Where("session_id = ? AND question_id = ?", p.SessionID, p.QuestionID).Count(&dup)
+		if dup > 0 {
+			return errAlreadyAnswered
+		}
+
+		// server ตัดสินถูก/ผิดเอง ไม่เชื่อ is_correct จาก client
+		if p.SelectedChoiceID != nil {
+			var row struct{ IsCorrect bool }
+			err := tx.Model(&entity.QuizChoice{}).Select("is_correct").
+				Where("id = ? AND question_id = ?", *p.SelectedChoiceID, p.QuestionID).Take(&row).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errBadChoice
+			} else if err != nil {
+				return err
+			}
+			isCorrect = row.IsCorrect
+		}
+
+		attempt = entity.QuizAttempt{
+			SessionID: p.SessionID, UserID: userID, QuestionID: p.QuestionID,
+			SelectedChoiceID: p.SelectedChoiceID, IsCorrect: isCorrect,
+		}
+		if err := tx.Omit(clause.Associations).Create(&attempt).Error; err != nil {
+			return err
+		}
+
+		if isCorrect {
+			amt := points.QuizPoints(question.Difficulty)
+			given, err := points.AwardPoints(tx, userID, amt, points.SourceQuiz, fmt.Sprintf("q%d", question.ID))
+			if err != nil {
+				return err
+			}
+			if given {
+				awarded = amt
+			}
+		}
+		return nil
+	})
+
+	switch {
+	case err == nil:
+		c.JSON(http.StatusCreated, gin.H{"data": attempt, "is_correct": isCorrect, "points_awarded": awarded})
+	case errors.Is(err, errForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+	case errors.Is(err, errSessionEnded), errors.Is(err, errAlreadyAnswered):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	case errors.Is(err, errBadQuestion), errors.Is(err, errBadChoice):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 	}
-	c.JSON(http.StatusCreated, gin.H{"message": "QuizAttempt created", "data": attempt})
 }
 
 // Update - อัปเดต QuizAttempt ตาม ID
 func Update(c *gin.Context) {
-	id := c.Param("id")
-	var payload QuizAttemptPayload
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
+	var payload AdminQuizAttemptPayload
 
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
@@ -98,7 +204,10 @@ func Update(c *gin.Context) {
 
 // Delete - ลบ QuizAttempt ตาม ID
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	var attempt entity.QuizAttempt
