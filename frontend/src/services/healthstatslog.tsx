@@ -2,20 +2,14 @@ import { CreateHealthStatsLog } from "../interface/healthstats";
 import axios from "axios";
 const apiUrl = import.meta.env.VITE_API_URL;
 
-const Authorization = localStorage.getItem("token");
-
 const requestOptions = {
-
-  headers: {
-
-    "Content-Type": "application/json",
-
-    Authorization: `Bearer ${Authorization}`,
-
+  get headers() {
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${localStorage.getItem("token") ?? ""}`,
+    };
   },
-
 };
-
 
 async function CreateHealthstatsLog(HealthStats: CreateHealthStatsLog) {
   return await axios
@@ -45,7 +39,7 @@ async function GetLogsByUserID(id: string | number) {
 
 async function GetLatestLogByUserID(id: string | number) {
   return await axios
-    .get(`${apiUrl}/healthstatslogs/user/${id}/lastest`, requestOptions)
+    .get(`${apiUrl}/healthstatslogs/user/${id}/latest`, requestOptions)
     .then((res) => res)
     .catch((e) => e.response);
 }

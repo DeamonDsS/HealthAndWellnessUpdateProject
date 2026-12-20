@@ -24,6 +24,26 @@ const (
 	SourceQuest     = "quest"
 )
 
+const (
+	SourceSubmission = "submission"
+	SubmissionPoints = 30
+)
+
+const SourceQuiz = "quiz"
+
+// accessory เริ่มต้นของแถว leaderboard ใหม่ (ต้องตรงกับ leaderboard.defaultAccessoryID)
+const defaultAccessoryID uint = 1
+
+func newLeaderboardRow(tx *gorm.DB, userID, point uint) entity.Leaderboard {
+	lb := entity.Leaderboard{UserID: userID, Point: point}
+	var n int64
+	if err := tx.Model(&entity.Accessory{}).Where("id = ?", defaultAccessoryID).Count(&n).Error; err == nil && n > 0 {
+		id := defaultAccessoryID
+		lb.AccessoryID = &id
+	}
+	return lb
+}
+
 // AwardPoints ให้แต้มแบบ idempotent ต้องเรียกภายใน transaction เดียวกับเหตุการณ์ที่ให้แต้ม
 // คืน true = ให้แต้มจริง, false = เหตุการณ์นี้เคยให้ไปแล้ว (ไม่ใช่ error)
 func AwardPoints(tx *gorm.DB, userID, amount uint, source, ref string) (bool, error) {
@@ -42,7 +62,8 @@ func AwardPoints(tx *gorm.DB, userID, amount uint, source, ref string) (bool, er
 		return false, nil
 	}
 
-	// 2) บวกแต้มในตาราง leaderboards แบบ atomic (ถ้ายังไม่มีแถวของ user ให้สร้าง)
+	// 2) บวกแต้มใน leaderboards แบบ atomic แถวใหม่ได้ accessory เริ่มต้น แถวเดิมแก้แค่ point/updated_at
+	row := newLeaderboardRow(tx, userID, amount)
 	err := tx.Omit(clause.Associations).
 		Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "user_id"}},
@@ -51,14 +72,13 @@ func AwardPoints(tx *gorm.DB, userID, amount uint, source, ref string) (bool, er
 				"updated_at": time.Now(),
 			}),
 		}).
-		Create(&entity.Leaderboard{UserID: userID, Point: amount}).Error
+		Create(&row).Error
 	if err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-const SourceQuiz = "quiz"
 // แต้มต่อข้อที่ตอบถูก ตามความยาก (ที่เดียวที่กำหนด ทั้ง attempt และ session ใช้ร่วมกัน)
 func QuizPoints(difficulty string) uint {
 	switch difficulty {

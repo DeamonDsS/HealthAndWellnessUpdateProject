@@ -309,13 +309,14 @@ func main() {
 	
 
 	healthstatsGroup := r.Group("/healthstats")
+	healthstatsGroup.Use(middlewares.Authorizes())
 	{
-		healthstatsGroup.GET("", healthstats.GetAll)
+		healthstatsGroup.GET("", middlewares.AuthorizesAdmin(), healthstats.GetAll)
 		healthstatsGroup.GET("/:id", healthstats.Get)
 		healthstatsGroup.PUT("/:id", healthstats.Update)
 		healthstatsGroup.DELETE("/:id", healthstats.Delete)
 		healthstatsGroup.GET("/user/:id", healthstats.GetByUserID)
-		healthstatsGroup.GET("/user/:id/lastest", healthstats.GetLatestByUserID)
+		healthstatsGroup.GET("/user/:id/latest", healthstats.GetLatestByUserID)
 		healthstatsGroup.POST("", healthstats.Create)
 
 		healthstatsGroup.GET("tip", healthstats.GetAllHealthTips)
@@ -327,39 +328,43 @@ func main() {
 	}
 
 	healthstatsLogGroup := r.Group("/healthstatslogs")
+	healthstatsLogGroup.Use(middlewares.Authorizes())
 	{
-		healthstatsLogGroup.POST("", healthstatslog.CreateLog)                           // สร้าง log ใหม่
-		healthstatsLogGroup.GET("", healthstatslog.GetAllLogs)                           // ดึง log ทั้งหมด
-		healthstatsLogGroup.GET("/:id", healthstatslog.GetLog)                           // ดึง log ตาม id
-		healthstatsLogGroup.GET("/user/:id", healthstatslog.GetLogsByUserID)             // ดึง log ของ user
-		healthstatsLogGroup.GET("/user/:id/latest", healthstatslog.GetLatestLogByUserID) // ดึง log ล่าสุดของ user
+		healthstatsLogGroup.POST("", healthstatslog.CreateLog)                           
+		healthstatsLogGroup.GET("", middlewares.AuthorizesAdmin(), healthstatslog.GetAllLogs)                         
+		healthstatsLogGroup.GET("/:id", healthstatslog.GetLog)                          
+		healthstatsLogGroup.GET("/user/:id", healthstatslog.GetLogsByUserID)             
+		healthstatsLogGroup.GET("/user/:id/latest", healthstatslog.GetLatestLogByUserID)
 		healthstatsLogGroup.GET("/monthly/user/:id", healthstatslog.GetMonthlyReportByUserID)
 		healthstatsLogGroup.GET("/monthly/user/manus/:id", healthstatslog.GetMonthlyReportByUserIDManus)
 	}
 
-	pointGroup := r.Group("/point")
+	pointGroup := r.Group("/point", middlewares.Authorizes())
 	{
-		pointGroup.POST("", point.Create)
 		pointGroup.GET("", point.GetAll)
-		pointGroup.GET("/rank", point.GetRankedPoints)    // must come before /:id
-		pointGroup.GET("/desc", point.GetAllByPoint)      // should be "desc"?
-		pointGroup.GET("/by-user/:id", point.GetByUserID) // ✅ fixed conflict
+		pointGroup.GET("/rank", point.GetRankedPoints)
+		pointGroup.GET("/desc", point.GetAllByPoint)
+		pointGroup.GET("/by-user/:id", point.GetByUserID) // ยังไม่เห็นไฟล์ ต้องตรวจเจ้าของ
 		pointGroup.GET("/:id", point.Get)
-		pointGroup.PUT("/:id", point.Update)
-		pointGroup.DELETE("/:id", point.Delete)
+
+		pointAdmin := pointGroup.Group("", middlewares.AuthorizesAdmin())
+		pointAdmin.POST("", point.Create)
+		pointAdmin.PUT("/:id", point.Update)
+		pointAdmin.DELETE("/:id", point.Delete)
 	}
 
 	tipGroup := r.Group("/health-tips", middlewares.Authorizes())
 	tipGroup.POST("/:id/complete", rewards.CompleteTip)
 
 	dailylogGroup := r.Group("/dailylogs")
+	dailylogGroup.Use(middlewares.Authorizes())
 	{
-		dailylogGroup.GET("/", dailylogs.GetAll)
+		dailylogGroup.GET("/", middlewares.AuthorizesAdmin(), dailylogs.GetAll)
 		dailylogGroup.GET("/:id", dailylogs.Get)
 		dailylogGroup.GET("/:id/today", dailylogs.GetTodayDailylogID)
 		dailylogGroup.POST("/", dailylogs.Create)
-		dailylogGroup.PUT("/:id", dailylogs.Update)
-		dailylogGroup.DELETE("/:id", dailylogs.Delete)
+		dailylogGroup.PUT("/:id", middlewares.AuthorizesAdmin(), dailylogs.Update)
+		dailylogGroup.DELETE("/:id", middlewares.AuthorizesAdmin(), dailylogs.Delete)
 		dailylogGroup.POST("/ensure", dailylogs.EnsureDailyLog)
 		dailylogGroup.POST("/checked", dailylogs.CheckAndCreate)
 	}
@@ -400,9 +405,11 @@ func main() {
 	{
 		accessoryGroup.GET("/", accessory.GetAllAccesorys)
 		accessoryGroup.GET("/:id", accessory.GetAccesoryByID)
-		accessoryGroup.POST("/", accessory.CreateAccesory)
-		accessoryGroup.PUT("/:id", accessory.UpdateAccesory)
-		accessoryGroup.DELETE("/:id", accessory.DeleteAccesory)
+
+		accAdmin := accessoryGroup.Group("", middlewares.Authorizes(), middlewares.AuthorizesAdmin())
+		accAdmin.POST("/", accessory.CreateAccesory)
+		accAdmin.PUT("/:id", accessory.UpdateAccesory)
+		accAdmin.DELETE("/:id", accessory.DeleteAccesory)
 	}
 
 	leaderboardGroup := r.Group("/leaderboard")
@@ -488,7 +495,6 @@ func main() {
 	trainingRequestGroup.Use(middlewares.Authorizes())
 	{
 		// Training Requests routes
-		trainingRequestGroup.GET("", trainingrequest.GetAll)
 		trainingRequestGroup.GET("/:id", trainingrequest.Get)
 		trainingRequestGroup.POST("", trainingrequest.Create)
 		trainingRequestGroup.PUT("/:id", trainingrequest.Update)
@@ -496,32 +502,40 @@ func main() {
 		trainingRequestGroup.GET("/:id/user", trainingrequest.GetRequestByUserId)
 
 		// Admin actions
-		trainingRequestGroup.PATCH("/:id/approve", trainingrequest.Approve)
-		trainingRequestGroup.PATCH("/:id/reject", trainingrequest.Reject)
+		trainingRequestGroup.GET("", middlewares.AuthorizesAdmin(), trainingrequest.GetAll)
+		trainingRequestGroup.PATCH("/:id/approve", middlewares.AuthorizesAdmin(), trainingrequest.Approve)
+		trainingRequestGroup.PATCH("/:id/reject", middlewares.AuthorizesAdmin(), trainingrequest.Reject)
 	}
 
 	dailysubmissionGroup := r.Group("/dailysubmissions")
 	dailysubmissionGroup.Use(middlewares.Authorizes())
 	{
-		dailysubmissionGroup.GET("", dailysubmission.GetAll)
 		dailysubmissionGroup.GET("/:id", dailysubmission.Get)
 		dailysubmissionGroup.POST("", dailysubmission.Create)
 		dailysubmissionGroup.PUT("/:id", dailysubmission.Update)
 		dailysubmissionGroup.DELETE("/:id", dailysubmission.Delete)
 		dailysubmissionGroup.GET("/user/:id", dailysubmission.GetByUserId)
 
-		dailysubmissionGroup.PATCH("/:id/approve", dailysubmission.Approve)
-		dailysubmissionGroup.PATCH("/:id/reject", dailysubmission.Reject)
+		dailysubmissionGroup.GET("", middlewares.AuthorizesAdmin(), dailysubmission.GetAll)
+		dailysubmissionGroup.PATCH("/:id/approve", middlewares.AuthorizesAdmin(), dailysubmission.Approve)
+		dailysubmissionGroup.PATCH("/:id/reject", middlewares.AuthorizesAdmin(), dailysubmission.Reject)
 	}
 
 	chronicDiseaseGroup := r.Group("/chronic-diseases")
 	{
-		chronicDiseaseGroup.GET("/", chronicdisease.GetAll)       // GET all
-		chronicDiseaseGroup.GET("/:id", chronicdisease.Get)       // GET by ID
-		chronicDiseaseGroup.POST("/", chronicdisease.Create)      // POST new
-		chronicDiseaseGroup.PUT("/:id", chronicdisease.Update)    // PUT update
-		chronicDiseaseGroup.DELETE("/:id", chronicdisease.Delete) // DELETE by ID
-		chronicDiseaseGroup.GET("/adjusted-water-intake/:healthstats_id", chronicdisease.CalculateAdjustedWaterIntake)
+		// อ่านรายชื่อโรค: เปิดสาธารณะ (ใช้ในหน้า signup/firstStat ก่อน login ถ้ามี)
+		chronicDiseaseGroup.GET("/", chronicdisease.GetAll)
+		chronicDiseaseGroup.GET("/:id", chronicdisease.Get)
+
+		// ข้อมูลสุขภาพของผู้ใช้: ต้อง login (handler ตรวจเจ้าของอีกชั้น)
+		chronicDiseaseGroup.GET("/adjusted-water-intake/:healthstats_id",
+			middlewares.Authorizes(), chronicdisease.CalculateAdjustedWaterIntake)
+
+		// เขียน: admin เท่านั้น
+		cdAdmin := chronicDiseaseGroup.Group("", middlewares.Authorizes(), middlewares.AuthorizesAdmin())
+		cdAdmin.POST("/", chronicdisease.Create)
+		cdAdmin.PUT("/:id", chronicdisease.Update)
+		cdAdmin.DELETE("/:id", chronicdisease.Delete)
 	}
 
 	// =======================

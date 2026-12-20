@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/healthy/utils/access" 
+	"github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -46,127 +48,108 @@ func GetAll(c *gin.Context) {
 
 // GET /dailylogs/:id
 func Get(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var log entity.Dailylog
 	db := config.DB()
 
 	if result := db.Preload("User").Preload("Waterintakes").First(&log, id); result.Error != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": result.Error.Error()})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Daily log not found"})
 		return
 	}
-
+	if !access.CanAccessUser(c, log.UserID) {
+		return
+	}
 	c.JSON(http.StatusOK, log)
 }
 
+// logDate คือจุดเดียวที่กำหนดว่า "วันนี้" ของ dailylog เป็นค่าอะไร
+// คงพฤติกรรมเดิมไว้ก่อน (ยังไม่เห็น timeutil) พอยืนยัน API แล้วเปลี่ยนที่นี่ที่เดียว
+// เช่น return timeutil.DateOf(t)  <- ชื่อ/signature เป็นการเดา
+func logDate(t time.Time) time.Time { return t.Truncate(24 * time.Hour) }
+
+// findOrCreateLog คืน (log, created, error) ปลอดภัยเมื่อ request มาพร้อมกัน
+// (ต้องมี unique index ด้วย ดู SQL ด้านล่าง)
+func findOrCreateLog(db *gorm.DB, userID uint, date time.Time) (entity.Dailylog, bool, error) {
+	var log entity.Dailylog
+	err := db.Where("user_id = ? AND date = ?", userID, date).First(&log).Error
+	if err == nil {
+		return log, false, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return log, false, err
+	}
+	log = entity.Dailylog{UserID: userID, Date: date}
+	if err := db.Create(&log).Error; err != nil {
+		// ชน unique index จาก request พร้อมกัน -> อ่านซ้ำ
+		if e2 := db.Where("user_id = ? AND date = ?", userID, date).First(&log).Error; e2 == nil {
+			return log, false, nil
+		}
+		return log, false, err
+	}
+	return log, true, nil
+}
+
 // POST /dailylogs
-// func Create(c *gin.Context) {
-// 	var payload DailylogPayload
-
-// 	if err := c.ShouldBindJSON(&payload); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
-// 		return
-// 	}
-
-// 	log := entity.Dailylog{
-// 		UserID: payload.UserID,
-// 	}
-
-// 	db := config.DB()
-// 	if err := db.Create(&log).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily log"})
-// 		return
-// 	}
-
-// 	c.JSON(http.StatusCreated, gin.H{"message": "Daily log created", "data": log})
-// }
-
 func Create(c *gin.Context) {
-	var payload DailylogPayload
-
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-
-	today := time.Now().Truncate(24 * time.Hour) // remove time part
-
-	log := entity.Dailylog{
-		UserID: payload.UserID,
-		Date:   today,
-	}
-
-	db := config.DB()
-	if err := db.Create(&log).Error; err != nil {
+	log, created, err := findOrCreateLog(config.DB(), userID, logDate(time.Now()))
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily log"})
 		return
 	}
-
-	c.JSON(http.StatusCreated, gin.H{"message": "Daily log created", "data": log})
+	status, msg := http.StatusOK, "Daily log already exists"
+	if created {
+		status, msg = http.StatusCreated, "Daily log created"
+	}
+	c.JSON(status, gin.H{"message": msg, "data": log})
 }
 
 // POST /dailylogs/ensure
 func EnsureDailyLog(c *gin.Context) {
-    var input struct {
-        UserID uint   `json:"user_id"`
-        Date   string `json:"date"` // Expected format: YYYY-MM-DD
-    }
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var input struct {
+		Date string `json:"date"` // YYYY-MM-DD
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
+	parsedDate, err := time.Parse("2006-01-02", input.Date)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid date format. Use YYYY-MM-DD"})
+		return
+	}
+	// กันสร้าง log ของวันปลอม (ฟาร์มแต้มรายวัน): ยอมแค่ ±1 วันจาก "วันนี้" ของ server
+	// เผื่อ client/server คนละ timezone พอรวม timezone เป็นชุดเดียวแล้วเหลือเฉพาะวันนี้ได้
+	today := logDate(time.Now())
+	if parsedDate.Before(today.AddDate(0, 0, -1)) || parsedDate.After(today.AddDate(0, 0, 1)) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "date out of range"})
+		return
+	}
 
-    if err := c.ShouldBindJSON(&input); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
-        return
-    }
-
-    // Parse the date string to time.Time
-    parsedDate, err := time.Parse("2006-01-02", input.Date)
-    if err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid date format. Use YYYY-MM-DD"})
-        return
-    }
-
-    var log entity.Dailylog
-    db := config.DB()
-
-    if err := db.Where("user_id = ? AND date = ?", input.UserID, parsedDate).First(&log).Error; err == nil {
-        // Found existing log
-        c.JSON(http.StatusOK, log)
-        return
-    }
-
-    // Not found, create new one
-    newLog := entity.Dailylog{
-        UserID: input.UserID,
-        Date:   parsedDate,
-    }
-
-    if err := db.Create(&newLog).Error; err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily log"})
-        return
-    }
-
-    c.JSON(http.StatusOK, newLog)
+	log, _, err := findOrCreateLog(config.DB(), userID, parsedDate)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily log"})
+		return
+	}
+	c.JSON(http.StatusOK, log)
 }
 
-// func GetTodayDailylogID(c *gin.Context) {
-// 	userID := c.Param("id")
-// 	var dailylog entity.Dailylog
-
-// 	db := config.DB()
-    
-// 	// Truncate time to only keep the date
-// 	today := time.Now().Format("2006-01-02")
-// 	// .Truncate(24 * time.Hour)
-
-// 	// Query for today's dailylog
-// 	if err := db.Where("user_id = ? AND date = ?", userID, today).First(&dailylog).Error; err != nil {
-// 		c.JSON(http.StatusNotFound, gin.H{"error": "Dailylog not found for today"})
-// 		return
-// 	}
-
-// 	// Return just the ID
-// 	c.JSON(http.StatusOK, gin.H{"dailylog_id": dailylog.ID})
-// }
-
 func GetTodayDailylogID(c *gin.Context) {
+	if _, ok := access.RequireUserParam(c, "id"); !ok {
+		return
+	}
 	userID := c.Param("id")
 	var dailylog entity.Dailylog
 	db := config.DB()
@@ -191,11 +174,13 @@ func GetTodayDailylogID(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"dailylog_id": dailylog.ID} )
 }
 
-// PUT /dailylogs/:id
+// PUT /dailylogs/:id (admin เท่านั้นที่ route)
 func Update(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var payload DailylogPayload
-
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
 		return
@@ -203,25 +188,24 @@ func Update(c *gin.Context) {
 
 	var log entity.Dailylog
 	db := config.DB()
-
 	if err := db.First(&log, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Daily log not found"})
 		return
 	}
-
 	log.UserID = payload.UserID
-
 	if err := db.Save(&log).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update daily log"})
 		return
 	}
-
 	c.JSON(http.StatusOK, gin.H{"message": "Daily log updated", "data": log})
 }
 
-// DELETE /dailylogs/:id
+// DELETE /dailylogs/:id (admin เท่านั้นที่ route)
 func Delete(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	db := config.DB()
 
 	var log entity.Dailylog
@@ -229,12 +213,10 @@ func Delete(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
 		return
 	}
-
 	if err := db.Delete(&log).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete daily log"})
 		return
 	}
-
 	c.JSON(http.StatusOK, gin.H{"message": "Daily log deleted"})
 }
 
@@ -354,46 +336,21 @@ func SeedDailyLogsAndWaterIntakes(db *gorm.DB, userID uint) error {
 	return nil
 }
 
-
+// POST /dailylogs/checked
 func CheckAndCreate(c *gin.Context) {
-	var payload DailylogPayload
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"} )
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-
-	// ตัดส่วนเวลาออก ให้เหลือแค่วันที่ (YYYY-MM-DD 00:00:00)
-	today := time.Now().Truncate(24 * time.Hour)
-	db := config.DB()
-
-	var existingLog entity.Dailylog
-	// ตรวจสอบว่ามี log สำหรับ user คนนี้ในวันนี้อยู่แล้วหรือยัง
-	err := db.Where("user_id = ? AND date = ?", payload.UserID, today).First(&existingLog).Error
-
-	// ตรวจสอบผลลัพธ์จากการค้นหา
-	if err == nil {
-		// ถ้าไม่เกิด error หมายความว่าเจอข้อมูลแล้ว
-		c.JSON(http.StatusOK, gin.H{"message": "Daily log for today already exists", "data": existingLog} )
+	log, created, err := findOrCreateLog(config.DB(), userID, logDate(time.Now()))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
-
-	// ถ้า error ไม่ใช่ 'record not found' ให้แสดงว่าเป็นปัญหาของ server
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"} )
+	if created {
+		c.JSON(http.StatusCreated, gin.H{"message": "Daily log created successfully", "data": log})
 		return
 	}
-
-	// ถ้าไม่เจอข้อมูล (gorm.ErrRecordNotFound) ให้สร้าง log ใหม่
-	newLog := entity.Dailylog{
-		UserID: payload.UserID,
-		Date:   today,
-	}
-
-	if err := db.Create(&newLog).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily log"} )
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{"message": "Daily log created successfully", "data": newLog} )
+	c.JSON(http.StatusOK, gin.H{"message": "Daily log for today already exists", "data": log})
 }
-

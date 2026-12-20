@@ -4,6 +4,10 @@ import (
 	"net/http"
 	"time"
 	"errors"
+
+	"github.com/healthy/utils/vitals"
+	"github.com/healthy/utils/access" 
+	"github.com/healthy/utils/authctx"
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
@@ -39,7 +43,10 @@ func GetAllLogs(c *gin.Context) {
 
 // GET /healthstats/logs/:id
 func GetLog(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return
+	}
 	var log entity.HealthstatsLog
 	db := config.DB()
 
@@ -51,12 +58,17 @@ func GetLog(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
 		return
 	}
-
+	if !access.CanAccessUser(c, log.UserID) {
+		return
+	}
 	c.JSON(http.StatusOK, log)
 }
 
 // GET /healthstats/logs/user/:id
 func GetLogsByUserID(c *gin.Context) {
+	if _, ok := access.RequireUserParam(c, "id"); !ok {
+		return
+	}
 	userID := c.Param("id")
 	var logs []entity.HealthstatsLog
 	db := config.DB()
@@ -76,6 +88,9 @@ func GetLogsByUserID(c *gin.Context) {
 
 // GET /healthstats/logs/latest/user/:id
 func GetLatestLogByUserID(c *gin.Context) {
+	if _, ok := access.RequireUserParam(c, "id"); !ok {
+		return
+	}
 	userID := c.Param("id")
 	var log entity.HealthstatsLog
 	db := config.DB()
@@ -92,156 +107,65 @@ func GetLatestLogByUserID(c *gin.Context) {
 	c.JSON(http.StatusOK, log)
 }
 
-// POST /healthstats/logs
-// func CreateLog(c *gin.Context) {
-// 	var payload entity.HealthstatsLog
-
-// 	if err := c.ShouldBindJSON(&payload); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
-// 		return
-// 	}
-
-// 	// Optional: ensure DateRecorded is set
-// 	if payload.DateRecorded.IsZero() {
-// 		payload.DateRecorded = time.Now()
-// 	}
-
-// 	db := config.DB()
-// 	if err := db.Create(&payload).Error; err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	c.JSON(http.StatusCreated, gin.H{"message": "Healthstats log created", "data": payload})
-// }
-
 func CreateLog(c *gin.Context) {
-    var payload HealthstatsLogPayload
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var payload HealthstatsLogPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
+		return
+	}
+	parsedDate, err := time.Parse("02-01-2006", payload.DateRecorded)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid date format. Use DD-MM-YYYY"})
+		return
+	}
+	if msg := vitals.Validate(payload.Age, payload.WeightKg, payload.HeightCm,
+		payload.BodyFatPercent, payload.SystolicBP, payload.DiastolicBP); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
-    if err := c.ShouldBindJSON(&payload); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
-        return
-    }
+	db := config.DB()
+	var owned int64
+	if err := db.Model(&entity.Healthstats{}).
+		Where("id = ? AND user_id = ?", payload.HealthstatsID, userID).Count(&owned).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	if owned == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid healthstats_id"})
+		return
+	}
 
-    parsedDate, err := time.Parse("02-01-2006", payload.DateRecorded)
-    if err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid date format. Use DD-MM-YYYY"})
-        return
-    }
-
-    log := entity.HealthstatsLog{
-        HealthstatsID:  payload.HealthstatsID,
-        Age:            payload.Age,
-        Bmi:            payload.Bmi,
-        WeightKg:       payload.WeightKg,
-        HeightCm:       payload.HeightCm,
-        BodyFatPercent: payload.BodyFatPercent,
-        SystolicBP:     payload.SystolicBP,
-        DiastolicBP:    payload.DiastolicBP,
-        DateRecorded:   parsedDate,
-        UserID:         payload.UserID,
-        GenderID:       payload.GenderID,
-    }
-
-    db := config.DB()
-    if err := db.Create(&log).Error; err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-        return
-    }
-
-    c.JSON(http.StatusCreated, gin.H{"message": "HealthstatsLog created", "data": log})
+	log := entity.HealthstatsLog{
+		HealthstatsID:  payload.HealthstatsID,
+		Age:            payload.Age,
+		Bmi:            vitals.BMI(payload.WeightKg, payload.HeightCm), // server คำนวณเอง
+		WeightKg:       payload.WeightKg,
+		HeightCm:       payload.HeightCm,
+		BodyFatPercent: payload.BodyFatPercent,
+		SystolicBP:     payload.SystolicBP,
+		DiastolicBP:    payload.DiastolicBP,
+		DateRecorded:   parsedDate,
+		UserID:         userID,
+		GenderID:       payload.GenderID,
+	}
+	if err := db.Create(&log).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "HealthstatsLog created", "data": log})
 }
-
-
-// GET /healthstats/logs/monthly/user/:id
-// func GetMonthlyReportByUserID(c *gin.Context) {
-// 	userID := c.Param("id")
-// 	db := config.DB()
-
-// 	type MonthlyReport struct {
-// 		Year           int     `json:"year"`
-// 		Month          int     `json:"month"`
-// 		AvgWeight      float64 `json:"avg_weight"`
-// 		AvgBMI         float64 `json:"avg_bmi"`
-// 		AvgBodyFat     float64 `json:"avg_body_fat"`
-// 		AvgSystolicBP  float64 `json:"avg_systolic"`
-// 		AvgDiastolicBP float64 `json:"avg_diastolic"`
-// 		CountEntries   int64   `json:"entries"`
-// 	}
-
-// 	var reports []MonthlyReport
-
-// 	// Group logs by year and month
-// 	if err := db.Model(&entity.HealthstatsLog{}).
-// 		Select(`EXTRACT(YEAR FROM date_recorded) as year,
-//                 EXTRACT(MONTH FROM date_recorded) as month,
-//                 AVG(weight_kg) as avg_weight,
-//                 AVG(bmi) as avg_bmi,
-//                 AVG(body_fat_percent) as avg_body_fat,
-//                 AVG(systolic_bp) as avg_systolic,
-//                 AVG(diastolic_bp) as avg_diastolic,
-//                 COUNT(*) as entries`).
-// 		Where("user_id = ?", userID).
-// 		Group("year, month").
-// 		Order("year desc, month desc").
-// 		Scan(&reports).Error; err != nil {
-
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	if len(reports) == 0 {
-// 		c.JSON(http.StatusNotFound, gin.H{"message": "No monthly report found for this user"})
-// 		return
-// 	}
-
-// 	// Compute month-over-month change
-// 	type MonthlyWithChange struct {
-// 		Year           int     `json:"year"`
-// 		Month          int     `json:"month"`
-// 		AvgWeight      float64 `json:"avg_weight"`
-// 		WeightChange   float64 `json:"weight_change"`
-// 		AvgBMI         float64 `json:"avg_bmi"`
-// 		BMIChange      float64 `json:"bmi_change"`
-// 		AvgBodyFat     float64 `json:"avg_body_fat"`
-// 		BodyFatChange  float64 `json:"body_fat_change"`
-// 		AvgSystolicBP  float64 `json:"avg_systolic"`
-// 		SystolicChange float64 `json:"systolic_change"`
-// 		AvgDiastolicBP float64 `json:"avg_diastolic"`
-// 		DiastolicChange float64 `json:"diastolic_change"`
-// 		CountEntries   int64   `json:"entries"`
-// 	}
-
-// 	var withChange []MonthlyWithChange
-
-// 	for i, r := range reports {
-// 		change := MonthlyWithChange{
-// 			Year:           r.Year,
-// 			Month:          r.Month,
-// 			AvgWeight:      r.AvgWeight,
-// 			AvgBMI:         r.AvgBMI,
-// 			AvgBodyFat:     r.AvgBodyFat,
-// 			AvgSystolicBP:  r.AvgSystolicBP,
-// 			AvgDiastolicBP: r.AvgDiastolicBP,
-// 			CountEntries:   r.CountEntries,
-// 		}
-// 		// Compare with next (older) month
-// 		if i+1 < len(reports) {
-// 			prev := reports[i+1]
-// 			change.WeightChange = r.AvgWeight - prev.AvgWeight
-// 			change.BMIChange = r.AvgBMI - prev.AvgBMI
-// 			change.BodyFatChange = r.AvgBodyFat - prev.AvgBodyFat
-// 			change.SystolicChange = r.AvgSystolicBP - prev.AvgSystolicBP
-// 			change.DiastolicChange = r.AvgDiastolicBP - prev.AvgDiastolicBP
-// 		}
-// 		withChange = append(withChange, change)
-// 	}
-
-// 	c.JSON(http.StatusOK, withChange)
-// }
 
 // GET /healthstats/logs/monthly/user/:id
 func GetMonthlyReportByUserID(c *gin.Context) {
+	if _, ok := access.RequireUserParam(c, "id"); !ok {
+		return
+	}
 	userID := c.Param("id")
 	db := config.DB()
 
@@ -379,6 +303,9 @@ func GetMonthlyReportByUserID(c *gin.Context) {
 }
 
 func GetMonthlyReportByUserIDManus(c *gin.Context) {
+	if _, ok := access.RequireUserParam(c, "id"); !ok {
+		return
+	}
 	userID := c.Param("id")
 	db := config.DB()
 

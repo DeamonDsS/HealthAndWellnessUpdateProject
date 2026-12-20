@@ -1,232 +1,307 @@
 package dailysubmission
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/healthy/config"
 	"github.com/healthy/entity"
 	"github.com/healthy/services"
+	"github.com/healthy/services/points"
+	"github.com/healthy/utils/access"
+	"github.com/healthy/utils/authctx"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// Payload สำหรับรับ JSON จาก client
-type DailysubmissionPayload struct {
-	UserID      uint   `json:"user_id"`
-	Type        string `json:"type"`        // exercise | food
+const (
+	statusPending  uint = 14
+	statusApproved uint = 15
+	statusRejected uint = 16
+)
+
+type createPayload struct {
+	Type        string `json:"type"` // exercise | food
 	ImageURL    string `json:"image_url"`
 	Description string `json:"description"`
-	Reason		string `json:"reason"`
-	StatusID    uint   `json:"status_id"`
 	DailylogID  uint   `json:"dailylog_id"`
-	ReviewedAt  *time.Time `json:"reviewed_at"`
 }
 
-func uintToPtr(i uint) *uint {
-	return &i
+type updatePayload struct {
+	ImageURL    *string `json:"image_url"`
+	Description *string `json:"description"`
 }
-// ------------------------ GET ------------------------
 
-// GET /daily-submissions
+func uintToPtr(i uint) *uint { return &i }
+
+func validateContent(desc, imageURL string) string {
+	if utf8.RuneCountInString(desc) > 1000 {
+		return "description too long"
+	}
+	if len(imageURL) > 500 {
+		return "image_url too long"
+	}
+	if imageURL != "" && !strings.HasPrefix(imageURL, "/uploads/") &&
+		!strings.HasPrefix(imageURL, "http://") && !strings.HasPrefix(imageURL, "https://") {
+		return "invalid image_url" // กัน javascript: และ scheme แปลกๆ
+	}
+	return ""
+}
+
+// loadAuthorized โหลดตาม :id แล้วตรวจว่าเป็นของผู้เรียกหรือ admin
+func loadAuthorized(c *gin.Context, db *gorm.DB) (entity.Dailysubmission, bool) {
+	var s entity.Dailysubmission
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return s, false
+	}
+	if err := db.First(&s, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		}
+		return s, false
+	}
+	var owner uint // 0 = ไม่มีเจ้าของ -> ผ่านเฉพาะ admin
+	if s.UserID != nil {
+		owner = *s.UserID
+	}
+	if !access.CanAccessUser(c, owner) {
+		return s, false
+	}
+	return s, true
+}
+
+// GET /dailysubmissions (admin เท่านั้นที่ route)
 func GetAll(c *gin.Context) {
 	var submissions []entity.Dailysubmission
-	db := config.DB()
-
-	if result := db.Preload("User").Preload("Status").Preload("Dailylog").Find(&submissions); result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
+	if err := config.DB().Preload("User", access.AdminUser).Preload("Status").Preload("Dailylog").
+		Find(&submissions).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-
 	c.JSON(http.StatusOK, submissions)
 }
 
-// GET /daily-submissions/:id
+// GET /dailysubmissions/:id
 func Get(c *gin.Context) {
-	id := c.Param("id")
-	var submission entity.Dailysubmission
 	db := config.DB()
-
-	if err := db.Preload("User").Preload("Status").Preload("Dailylog").First(&submission, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	s, ok := loadAuthorized(c, db)
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, submission)
+	db.Preload("User", access.PublicUser).Preload("Status").Preload("Dailylog").First(&s, s.ID)
+	c.JSON(http.StatusOK, s)
 }
 
-// GET /daily-submissions/user/:id
+// GET /dailysubmissions/user/:id
 func GetByUserId(c *gin.Context) {
-	id := c.Param("id")
-	var submissions []entity.Dailysubmission
-	db := config.DB()
-
-	if result := db.Preload("User").Preload("Status").Preload("Dailylog").Where("user_id = ?", id).Find(&submissions); result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
+	uid, ok := access.RequireUserParam(c, "id")
+	if !ok {
 		return
 	}
-
+	var submissions []entity.Dailysubmission
+	if err := config.DB().Preload("User", access.PublicUser).Preload("Status").Preload("Dailylog").
+		Where("user_id = ?", uid).Find(&submissions).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
 	if len(submissions) == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "No submissions found"})
 		return
 	}
-
 	c.JSON(http.StatusOK, submissions)
-	
 }
 
-// ------------------------ POST ------------------------
-
-// POST /daily-submissions
+// POST /dailysubmissions
 func Create(c *gin.Context) {
-	var payload DailysubmissionPayload
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	userID, ok := authctx.UserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var p createPayload
+	if err := c.ShouldBindJSON(&p); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
+		return
+	}
+	p.Type = strings.TrimSpace(p.Type)
+	if p.Type != "exercise" && p.Type != "food" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid type"})
+		return
+	}
+	if msg := validateContent(p.Description, p.ImageURL); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
 
-	submission := entity.Dailysubmission{
-		UserID:      uintToPtr(payload.UserID),
-		Type:        payload.Type,
-		ImageURL:    payload.ImageURL,
-		Description: payload.Description,
-		Reason: 	 payload.Reason,
-		StatusID:    payload.StatusID,
-		DailylogID:  payload.DailylogID,
-		ReviewedAt:  payload.ReviewedAt,
+	db := config.DB()
+	if p.DailylogID != 0 { // dailylog ต้องเป็นของผู้เรียก
+		var n int64
+		if err := db.Model(&entity.Dailylog{}).
+			Where("id = ? AND user_id = ?", p.DailylogID, userID).Count(&n).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if n == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid dailylog_id"})
+			return
+		}
 	}
 
-	db := config.DB()
+	// user_id จาก token, status เริ่มที่ pending เสมอ, reason/reviewed_at ผู้ใช้กำหนดเองไม่ได้
+	submission := entity.Dailysubmission{
+		UserID:      uintToPtr(userID),
+		Type:        p.Type,
+		ImageURL:    p.ImageURL,
+		Description: p.Description,
+		StatusID:    statusPending,
+		DailylogID:  p.DailylogID,
+	}
 	if err := db.Create(&submission).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
 	services.ActivityLog(c, 1, 10, submission.ID, services.GetTokenUser(c))
 	c.JSON(http.StatusCreated, gin.H{"message": "Daily submission created", "data": submission})
 }
 
-// ------------------------ PUT ------------------------
-
-// PUT /daily-submissions/:id
+// PUT /dailysubmissions/:id  เจ้าของ/admin แก้ได้เฉพาะ description, image_url ตอนยังไม่ถูกตัดสิน
 func Update(c *gin.Context) {
-	id := c.Param("id")
-	var payload DailysubmissionPayload
-
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	var p updatePayload
+	if err := c.ShouldBindJSON(&p); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid payload"})
 		return
 	}
-
-	var submission entity.Dailysubmission
 	db := config.DB()
-	if err := db.First(&submission, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	s, ok := loadAuthorized(c, db)
+	if !ok {
 		return
 	}
-
-	submission.UserID = uintToPtr(payload.UserID)
-	submission.Type = payload.Type
-	submission.ImageURL = payload.ImageURL
-	submission.Description = payload.Description
-	submission.Reason = payload.Reason
-	submission.StatusID = payload.StatusID
-	submission.DailylogID = payload.DailylogID
-	submission.ReviewedAt = payload.ReviewedAt
-
-	if err := db.Save(&submission).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if s.StatusID == statusApproved || s.StatusID == statusRejected {
+		c.JSON(http.StatusConflict, gin.H{"error": "already reviewed"})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Daily submission updated", "data": submission})
+	if p.Description != nil {
+		s.Description = *p.Description
+	}
+	if p.ImageURL != nil {
+		s.ImageURL = *p.ImageURL
+	}
+	if msg := validateContent(s.Description, s.ImageURL); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+	if err := db.Save(&s).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Daily submission updated", "data": s})
 }
 
-// ------------------------ DELETE ------------------------
-
-// DELETE /daily-submissions/:id
+// DELETE /dailysubmissions/:id
 func Delete(c *gin.Context) {
-	id := c.Param("id")
 	db := config.DB()
-
-	var submission entity.Dailysubmission
-	if err := db.First(&submission, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	s, ok := loadAuthorized(c, db)
+	if !ok {
 		return
 	}
-
-	if err := db.Delete(&submission).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := db.Delete(&s).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
-	services.ActivityLog(c, 4, 10, submission.ID, services.GetTokenUser(c))
-	c.JSON(http.StatusOK, gin.H{"message": "Deleted", "id": submission.ID})
+	services.ActivityLog(c, 4, 10, s.ID, services.GetTokenUser(c))
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted", "id": s.ID})
 }
 
-// ------------------------ PATCH ------------------------
+var errAlreadyReviewed = errors.New("already reviewed")
 
-// PATCH /daily-submissions/:id/approve
+// review: ตัดสินใน transaction เดียว ล็อกแถว ตรวจสถานะ และให้แต้มตอน approve
+// คืน (submission, แต้มที่ให้จริง, สำเร็จไหม) ตอบ error ให้เองเมื่อไม่สำเร็จ
+func review(c *gin.Context, approve bool) (entity.Dailysubmission, uint, bool) {
+	var sub entity.Dailysubmission
+	id, ok := authctx.ParamID(c, "id")
+	if !ok {
+		return sub, 0, false
+	}
+	var req struct {
+		Reason string `json:"reason" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Reason is required"})
+		return sub, 0, false
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Reason == "" || utf8.RuneCountInString(req.Reason) > 500 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid reason"})
+		return sub, 0, false
+	}
+
+	var awarded uint
+	err := config.DB().Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sub, id).Error; err != nil {
+			return err
+		}
+		if sub.StatusID == statusApproved || sub.StatusID == statusRejected {
+			return errAlreadyReviewed
+		}
+		now := time.Now()
+		sub.StatusID = statusRejected
+		if approve {
+			sub.StatusID = statusApproved
+		}
+		sub.Reason = req.Reason
+		sub.ReviewedAt = &now
+		if err := tx.Save(&sub).Error; err != nil {
+			return err
+		}
+		if approve && sub.UserID != nil {
+			given, err := points.AwardPoints(tx, *sub.UserID, points.SubmissionPoints,
+				points.SourceSubmission, "sub"+strconv.FormatUint(uint64(sub.ID), 10))
+			if err != nil {
+				return err
+			}
+			if given {
+				awarded = points.SubmissionPoints
+			}
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	case errors.Is(err, errAlreadyReviewed):
+		c.JSON(http.StatusConflict, gin.H{"error": "already reviewed"})
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+	default:
+		return sub, awarded, true
+	}
+	return sub, 0, false
+}
+
+// PATCH /dailysubmissions/:id/approve (admin เท่านั้นที่ route)
 func Approve(c *gin.Context) {
-	id := c.Param("id")
-	db := config.DB()
-
-	var submission entity.Dailysubmission
-	if err := db.First(&submission, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	sub, awarded, ok := review(c, true)
+	if !ok {
 		return
 	}
-
-	// Get reason from request body
-	var req struct {
-		Reason string `json:"reason" binding:"required"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Reason is required"})
-		return
-	}
-
-	// Update submission with reason and reviewed_at
-	now := time.Now()
-	submission.StatusID = 15 // Approved
-	submission.Reason = req.Reason
-	submission.ReviewedAt = &now // Make sure this field exists in your entity
-
-	if err := db.Save(&submission).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	services.ActivityLog(c, 6, 10, submission.ID, services.GetTokenUser(c))
-	c.JSON(http.StatusOK, gin.H{"message": "Submission approved", "data": submission})
+	services.ActivityLog(c, 6, 10, sub.ID, services.GetTokenUser(c))
+	c.JSON(http.StatusOK, gin.H{"message": "Submission approved", "data": sub, "points_awarded": awarded})
 }
 
-// PATCH /daily-submissions/:id/reject
+// PATCH /dailysubmissions/:id/reject (admin เท่านั้นที่ route)
 func Reject(c *gin.Context) {
-	id := c.Param("id")
-	db := config.DB()
-
-	var submission entity.Dailysubmission
-	if err := db.First(&submission, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Record not found"})
+	sub, _, ok := review(c, false)
+	if !ok {
 		return
 	}
-
-	// Get reason from request body
-	var req struct {
-		Reason string `json:"reason" binding:"required"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Reason is required"})
-		return
-	}
-
-	// Update submission with reason and reviewed_at
-	now := time.Now()
-	submission.StatusID = 16 // Rejected
-	submission.Reason = req.Reason
-	submission.ReviewedAt = &now // Make sure this field exists in your entity
-
-	if err := db.Save(&submission).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	services.ActivityLog(c, 7, 10, submission.ID, services.GetTokenUser(c))
-	c.JSON(http.StatusOK, gin.H{"message": "Submission rejected", "data": submission})
+	services.ActivityLog(c, 7, 10, sub.ID, services.GetTokenUser(c))
+	c.JSON(http.StatusOK, gin.H{"message": "Submission rejected", "data": sub})
 }
